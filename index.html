@@ -1742,8 +1742,8 @@ tbody td{padding:11px 14px;vertical-align:middle}
 
 <div class="toast" id="toast"></div>
 
-<script src="advisor/fin.js?v=2026-12-09.2"></script>
-<script src="advisor/advisor.js?v=2026-12-09.2"></script>
+<script src="advisor/fin.js?v=2026-12-09.3"></script>
+<script src="advisor/advisor.js?v=2026-12-09.3"></script>
 <script>
 // ─── DATA SOURCES ─────────────────────────────────────────────────────────────
 // DSE moved from dsebd.org → dse.com.bd (a JSON API). The old site lives on at
@@ -2536,7 +2536,7 @@ let state = { transactions:[], currentPrices:{}, sectorMap:{}, lastSync:null, wa
 function commissionRate(){ return state.commissionOn===false?0:((+state.commissionRate||0)/100); }
 
 // Bump this on every deploy — the auto-updater compares it against the live file.
-const APP_VERSION='2026-12-09.2';
+const APP_VERSION='2026-12-09.3';
 
 // Manual escape hatch (data menu): unregister SWs, clear caches, hard reload fresh.
 function hardRefresh(){

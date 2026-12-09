@@ -12,7 +12,7 @@ const ADV = { data:null, stocks:null, companies:null, dsex:null, prices:{}, load
 
 const ADV_VIEWS = [
   ['overview','🏠 সারসংক্ষেপ'], ['trading','📈 ট্রেডিং সিগন্যাল'], ['longterm','🏦 লং-টার্ম'],
-  ['holdings','💼 আমার শেয়ারের পরামর্শ'], ['stock','🔍 শেয়ার বিশ্লেষণ'], ['fin','📑 ফাইনান্সিয়াল রিপোর্ট'], ['guide','📚 গাইড'],
+  ['holdings','💼 আমার শেয়ারের পরামর্শ'], ['stock','🔍 শেয়ার বিশ্লেষণ'], ['fin','📑 ফাইনান্সিয়াল রিপোর্ট'], ['compare','⚖️ তুলনা'], ['guide','📚 গাইড'],
 ];
 const ADV_LIST_BN = {
   'QVM Top (Stockopedia-style)':'QVM সেরা (মান+দাম+গতি)', 'Value — Graham Defensive':'ভ্যালু — গ্রাহাম',
@@ -90,7 +90,7 @@ function advDraw(){
   let body='';
   if(ADV.data){
     try{
-      body=({overview:advViewOverview, trading:advViewTrading, longterm:advViewLT, holdings:advViewHoldings, stock:advViewStock, fin:advViewFin, guide:advViewGuide}[ADV.view]||advViewOverview)();
+      body=({overview:advViewOverview, trading:advViewTrading, longterm:advViewLT, holdings:advViewHoldings, stock:advViewStock, fin:advViewFin, compare:advViewCompare, guide:advViewGuide}[ADV.view]||advViewOverview)();
     }catch(e){ console.error(e); body=`<div class="adv-note adv-bad">দেখাতে সমস্যা: ${advEsc(e.message)}</div>`; }
   } else if(ADV.view==='guide') body=advViewGuide();
   else if(ADV.view==='fin'&&ADV.err) body=advViewFin();
@@ -245,7 +245,8 @@ function advViewStock(){
     <div class="adv-sub">${advEsc(p.sector||'')} · ক্যাটাগরি ${advEsc(p.category||'—')} · বছর শেষ ${advEsc(p.year_end||'—')}${p.website?' · '+advEsc(p.website):''}</div></div>
     <div style="text-align:right"><div style="font-size:22px;font-weight:800">৳${advN(cp)}</div>${st?`<div class="pnl ${advCls(st.chg)}" style="font-size:12px">${advPct(st.chg,2)} আজ</div>`:''}</div></div>
     <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap"><button class="mini-btn" onclick="advWatch('${sym}',${(z&&z.buy_below)||(tr&&tr.best.entry)||0},${advEsc(JSON.stringify(fv?'ফেয়ার ভ্যালু '+fv.fair_value+', কিনুন '+(z&&z.buy_below)+' এর নিচে':'DSE Advisor'))})">+ Watchlist</button>
-    <button class="mini-btn" onclick="advTrade('${sym}',${tr?advQty(tr.best.entry,tr.best.stop):0},${cp||0},'${tr?'trading':'investing'}','')">+ Add Trade</button></div></div>`;
+    <button class="mini-btn" onclick="advTrade('${sym}',${tr?advQty(tr.best.entry,tr.best.stop):0},${cp||0},'${tr?'trading':'investing'}','')">+ Add Trade</button>
+    <button class="mini-btn" onclick="cmpAdd('${sym}',true)">⚖️ তুলনায় যোগ</button></div></div>`;
   // chart
   const pr=ADV.prices[sym];
   let chart='<div class="adv-empty">চার্ট লোড হচ্ছে…</div>';
@@ -453,6 +454,7 @@ function advInjectCss(){
   .fin-in:focus{border-color:var(--accent);outline:none}
   .fin-edit td,.fin-edit th{padding:3px 5px}
   .fin-h{font-weight:700;font-size:15px;margin:16px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--border)}
+  .cmp-table td:first-child,.cmp-table th:first-child{position:sticky;left:0;background:var(--surface);z-index:1;max-width:120px;white-space:normal!important}
   .adv-disc{font-size:11px;color:var(--muted);margin:18px 0 8px;text-align:center}
   @media(max-width:760px){.adv-grid2{grid-template-columns:1fr}.adv-input{min-width:0;width:100%}}`;
   document.head.appendChild(s);
@@ -563,7 +565,8 @@ function advViewFin(){
   const code=FINV.code, fr=finFrame(code,FINV.type);
   h+=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><div class="seg-toggle" style="margin:0"><button class="seg-btn${FINV.type==='annual'?' active':''}" onclick="finSetType('annual')">বার্ষিক</button><button class="seg-btn${FINV.type==='quarterly'?' active':''}" onclick="finSetType('quarterly')">কোয়ার্টারলি</button></div>
     <b>${advEsc(code)}</b> <span class="adv-sub">${fr.periods.length?fr.periods.length+'টি পিরিয়ড: '+fr.periods[0]+' – '+fr.periods[fr.periods.length-1]:'এখনো কোনো ডেটা নেই'}</span>
-    ${st[code]?`<button class="mini-btn" style="margin-left:auto;color:var(--red)" onclick="finDelCompany('${code}')">🗑️ মুছুন</button>`:''}</div>`;
+    ${fr.periods.length?`<button class="mini-btn" style="margin-left:auto" onclick="cmpAdd('${code}',true)">⚖️ তুলনায় যোগ</button>`:''}
+    ${st[code]?`<button class="mini-btn" style="${fr.periods.length?'':'margin-left:auto;'}color:var(--red)" onclick="finDelCompany('${code}')">🗑️ মুছুন</button>`:''}</div>`;
   h+=finInputCard(code,fr);
   if(fr.periods.length) h+=finAnalysis(code,fr);
   const kb=finSizeKb(); if(kb>600) h+=`<div class="adv-note adv-bad">⚠️ আপনার মোট ডেটা ${kb} KB — ক্লাউড সিঙ্কের সীমা প্রায় ১০০০ KB। পুরনো কোয়ার্টারলি ডেটা মুছে জায়গা করুন।</div>`;
@@ -732,4 +735,99 @@ function finPrintReport(){
   const body=finSecReport(FINV.code,fr,R,finSettings(),null)+'<h3>বছরভিত্তিক তুলনা</h3>'+finSecYoY(FINV.code,fr,R);
   w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${FINV.code} advisor report</title><style>body{font-family:-apple-system,'Segoe UI',sans-serif;padding:24px;color:#111;font-size:13px;line-height:1.6}table{border-collapse:collapse;width:100%;margin:6px 0}td,th{border:1px solid #ddd;padding:4px 6px;font-size:11px;text-align:right}td:first-child,th:first-child{text-align:left}.fin-h{font-weight:700;font-size:15px;margin:16px 0 6px;border-bottom:2px solid #6366f1}.adv-sub{color:#555;font-size:11.5px}.adv-setup{background:#f3f4f6;padding:8px;border-radius:6px}select,button{display:none}.table-wrap{overflow:visible}</style></head><body>${body}</body></html>`);
   w.document.close(); setTimeout(()=>w.print(),400);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ⚖️ Company comparison — any DSE company (8-yr DSE history from companies.json)
+// plus uploaded statements (state.advisorFin) where available, which take priority.
+// ═══════════════════════════════════════════════════════════════════════════
+function cmpList(){ try{ return JSON.parse(localStorage.getItem('pm_adv_cmp')||'[]'); }catch(_){ return []; } }
+function cmpSetList(a){ localStorage.setItem('pm_adv_cmp', JSON.stringify(a.slice(0,6))); }
+function cmpAdd(code, go){ code=(code||'').trim().toUpperCase().replace(/\s+/g,''); if(!code) return; const a=cmpList();
+  if(!a.includes(code)){ if(a.length>=6) return toast('সর্বোচ্চ ৬টি কোম্পানি তুলনা করা যায়','error'); a.push(code); cmpSetList(a); }
+  if(go){ ADV.view='compare'; } toast(`${code} তুলনায় যোগ হলো (${cmpList().length}টি)`,'success'); advDraw(); }
+function cmpDel(code){ cmpSetList(cmpList().filter(c=>c!==code)); advDraw(); }
+
+/** one normalized metrics object per company */
+function cmpMetrics(code){
+  const c=ADV.companies&&ADV.companies[code], p=(c&&c.p)||{}, up=(finStore()[code]||{}).annual;
+  const price=finPriceFor(code), m={code, name:p.name||'', sector:p.sector||'', category:p.category||null, price, src:'DSE', hist:{}};
+  m.sponsor=p.sponsor; m.snow=c&&c.snowflake?Object.values(c.snowflake).reduce((a,b)=>a+(b||0),0):null; m.snowObj=c&&c.snowflake;
+  if(up&&Object.keys(up).length>=2){
+    const fr={periods:Object.keys(up).sort(), data:up}, sector=p.sector, spe=sector&&ADV.data&&ADV.data.sector_pe?ADV.data.sector_pe[sector]:null;
+    const R=finReport(code,fr,finSettings(),price,spe,c&&c.p?{category:p.category,sponsor:p.sponsor}:null), r=R.r, n=fr.periods.length, L=k=>r[k]?r[k][n-1]:null;
+    Object.assign(m,{src:`আপলোড (${fr.periods.length} বছর)`, price:R.price, fv:R.fv.fair_value, stars:R.verdict.stars, upside:R.verdict.upside_pct,
+      eps:L('EPS'), nav:L('NAV/share'), pe:R.price&&L('EPS')>0?R.price/L('EPS'):null, pb:R.price&&L('NAV/share')>0?R.price/L('NAV/share'):null,
+      roe:fnMean(fnTail(r['ROE %'],5)), roic:fnMean(fnTail(r['ROIC %'],5)), nm:L('Net Margin %'), gm:L('Gross Margin %'),
+      epsC:finCagrSeries(R.f.eps), revC:finCagrSeries(R.f.revenue), profC:finCagrSeries(R.f.net_profit),
+      dy:R.price&&L('DPS')?L('DPS')/R.price*100:null, de:L('Debt/Equity'), cr:L('Current Ratio'), payout:L('Payout %'), ocf:fnMean(fnTail(r['OCF / Net Profit'],3)),
+      pio:(()=>{const k=Object.keys(R.pio); return k.length?R.pio[k[k.length-1]].score+'/'+R.pio[k[k.length-1]].tested:null;})(),
+      z:(()=>{const k=Object.keys(R.alt); return k.length?R.alt[k[k.length-1]].z:null;})(), quality:R.quality, rec:R.rec.replace(/<[^>]+>/g,'').split(' — ')[0]});
+    fr.periods.forEach((per,i)=>{ const y=per.slice(0,4); m.hist[y]={eps:r['EPS'][i], roe:r['ROE %'][i], profit:r['Net Profit'][i], nav:r['NAV/share'][i]}; });
+  } else if(c){
+    const fv=c.fv||{}, v=c.verdict||{};
+    Object.assign(m,{fv:fv.fair_value, stars:v.stars, upside:price&&fv.fair_value?(fv.fair_value/price-1)*100:v.upside_pct,
+      eps:p.eps, nav:p.nav, pe:price&&p.eps>0?price/p.eps:p.pe, pb:price&&p.nav>0?price/p.nav:p.pb, roe:fnMean(fnTail(p.roe_hist||[],5))??p.roe,
+      epsC:p.eps_cagr, profC:p.profit_cagr, dy:price&&p.dps?p.dps/price*100:p.div_yield, de:p.debt_to_equity, payout:p.payout,
+      mcap:p.market_cap_mn, rec:v.label});
+    (p.years||[]).forEach((y,i)=>{ m.hist[y]={eps:(p.eps_hist||[])[i], roe:(p.roe_hist||[])[i], profit:(p.profit_hist||[])[i], nav:(p.nav_hist||[])[i]}; });
+  } else return null;
+  return m;
+}
+const CMP_ROWS=[ // [key, label, better: 1 high / -1 low / 0 none, fmt]
+  ['price','দাম (টাকা)',0,v=>advN(v)], ['fv','ফেয়ার ভ্যালু',0,v=>advN(v)], ['upside','আপসাইড %',1,v=>advPct(v,1)], ['stars','ভ্যালুয়েশন ★',1,v=>v?advStars(v):'—'],
+  ['pe','P/E',-1,v=>advN(v,1)], ['pb','P/B',-1,v=>advN(v,2)], ['dy','ডিভিডেন্ড ইল্ড %',1,v=>advN(v,1)],
+  ['roe','ROE % (৫ বছর গড়)',1,v=>advN(v,1)], ['roic','ROIC %',1,v=>advN(v,1)], ['gm','গ্রস মার্জিন %',1,v=>advN(v,1)], ['nm','নিট মার্জিন %',1,v=>advN(v,1)],
+  ['revC','রাজস্ব CAGR %',1,v=>advPct(v,1)], ['epsC','EPS CAGR %',1,v=>advPct(v,1)], ['profC','মুনাফা CAGR %',1,v=>advPct(v,1)],
+  ['de','ঋণ/ইকুইটি',-1,v=>advN(v,2)], ['cr','কারেন্ট রেশিও',1,v=>advN(v,2)], ['ocf','নগদ প্রবাহ / মুনাফা',1,v=>advN(v,2)], ['payout','পে-আউট %',0,v=>advN(v,0)],
+  ['pio','Piotroski F',0,v=>v||'—'], ['z',"Altman Z''",1,v=>advN(v,2)], ['snow','স্নোফ্লেক (/৩০)',1,v=>v==null?'—':v],
+  ['sponsor','স্পন্সর %',1,v=>advN(v,1)], ['category','ক্যাটাগরি',0,v=>v||'—'], ['mcap','মার্কেট ক্যাপ (মি.)',0,v=>advN(v,0)],
+  ['quality','ব্যবসার মান',0,v=>v||'—'], ['rec','সিদ্ধান্ত',0,v=>v?`<span style="font-size:11px">${advEsc(v)}</span>`:'—'], ['src','ডেটার উৎস',0,v=>`<span class="adv-sub">${advEsc(v)}</span>`],
+];
+function advViewCompare(){
+  if(!ADV.companies){ advLoadCompanies(); }
+  const codes=Object.keys(ADV.stocks||{}).concat(Object.keys(finStore())).filter((v,i,a)=>a.indexOf(v)===i).sort();
+  const list=cmpList();
+  let h=`<div class="adv-note">২–৬টি কোম্পানি পাশাপাশি তুলনা করুন। DSE-র যেকোনো কোম্পানির ৮ বছরের তথ্য নিজে থেকে আসে; 📑 ফাইনান্সিয়াল রিপোর্টে আপলোড করা থাকলে সেই বিস্তারিত ডেটা ব্যবহার হয়। প্রতিটি সারিতে সেরা মান <span style="background:var(--green-bg);padding:0 4px;border-radius:3px">সবুজ</span>।</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+    <input class="adv-input" list="adv-codes3" placeholder="কোড লিখে Enter — যেমন BATBC" onkeydown="if(event.key==='Enter'){cmpAdd(this.value);this.value=''}" onchange="if(this.value){cmpAdd(this.value);this.value=''}">
+    <datalist id="adv-codes3">${codes.map(c=>`<option value="${c}">`).join('')}</datalist>
+    ${list.map(c=>`<span class="adv-chipbtn on">${advEsc(c)} <span style="cursor:pointer;margin-left:4px" onclick="cmpDel('${c}')">✕</span></span>`).join('')}
+    ${list.length?`<button class="mini-btn" onclick="cmpSetList([]);advDraw()">সব মুছুন</button>`:''}</div>`;
+  const mine=(typeof getSymbols==='function'?getSymbols():[]).filter(s=>!list.includes(s)).slice(0,10);
+  if(mine.length) h+=`<div class="adv-sub" style="margin:-4px 0 12px">আমার শেয়ার থেকে: ${mine.map(s=>`<button class="mini-btn" onclick="cmpAdd('${s}')">+ ${s}</button>`).join(' ')}</div>`;
+  if(list.length<2) return h+'<div class="adv-empty">অন্তত ২টি কোম্পানি যোগ করুন। একই সেক্টরের কোম্পানি তুলনা করলে সবচেয়ে অর্থবহ হয় (যেমন SQURPHARMA, BEXIMCO PHARMA, RENATA)।</div>';
+  if(!ADV.companies) return h+'<div class="adv-empty">কোম্পানির তথ্য লোড হচ্ছে…</div>';
+  const M=list.map(c=>{ try{ return cmpMetrics(c); }catch(e){ console.error(e); return null; } });
+  const miss=list.filter((c,i)=>!M[i]); const ms=M.filter(Boolean);
+  if(miss.length) h+=`<div class="adv-note adv-bad">পাওয়া যায়নি: ${miss.map(advEsc).join(', ')} — DSE কোড ঠিক আছে কিনা দেখুন, অথবা 📑 ফাইনান্সিয়াল রিপোর্টে ডেটা আপলোড করুন।</div>`;
+  if(ms.length<2) return h;
+  const secs=new Set(ms.map(m=>m.sector).filter(Boolean)); if(secs.size>1) h+=`<div class="adv-sub" style="margin-bottom:8px">⚠️ ভিন্ন সেক্টর (${[...secs].map(advEsc).join(', ')}) — P/E, মার্জিন, ঋণের মাত্রা সেক্টরভেদে স্বাভাবিকভাবেই আলাদা।</div>`;
+  // table with best-cell highlight and "wins" count
+  const wins=Object.fromEntries(ms.map(m=>[m.code,0]));
+  const rows=CMP_ROWS.filter(([k])=>ms.some(m=>m[k]!=null&&m[k]!=='')).map(([k,l,dir,fmt])=>{
+    let best=null; if(dir){ const vals=ms.map(m=>m[k]).filter(v=>fnOk(v)&&!(k==='pe'&&v<=0)); if(vals.length>=2) best=dir>0?Math.max(...vals):Math.min(...vals); }
+    if(best!=null) ms.forEach(m=>{ if(m[k]===best) wins[m.code]++; });
+    return `<tr><td style="white-space:nowrap;font-size:12px">${l}</td>${ms.map(m=>`<td style="${best!=null&&m[k]===best?'background:var(--green-bg);font-weight:700':''}">${m[k]==null||m[k]===''?'—':fmt(m[k])}</td>`).join('')}</tr>`; }).join('');
+  h+=`<div class="chart-card adv-card"><div class="table-wrap" style="overflow:auto"><table class="adv-table cmp-table"><thead><tr><th>মেট্রিক</th>${ms.map(m=>`<th style="cursor:pointer" onclick="ADV.view='stock';advPickSym('${m.code}')" title="${advEsc(m.name)}">${advEsc(m.code)}<div style="font-weight:400;font-size:10px;color:var(--muted);max-width:130px;white-space:normal">${advEsc(m.name)}</div></th>`).join('')}</tr></thead>
+    <tbody>${rows}<tr><td><b>সেরা সারির সংখ্যা</b></td>${ms.map(m=>`<td><b>${wins[m.code]}</b></td>`).join('')}</tr></tbody></table></div></div>`;
+  // verdict
+  const rank=ms.slice().sort((a,b)=>(wins[b.code]+(b.stars||0)*1.5)-(wins[a.code]+(a.stars||0)*1.5));
+  const top=rank[0], cheap=ms.filter(m=>m.upside!=null).sort((a,b)=>b.upside-a.upside)[0], qual=ms.filter(m=>m.roe!=null).sort((a,b)=>b.roe-a.roe)[0];
+  h+=`<div class="chart-card adv-card"><div class="chart-card-title"><span>🧑‍💼 তুলনামূলক মতামত</span></div>
+    <div>🏆 সামগ্রিকভাবে এগিয়ে: <b>${advEsc(top.code)}</b> — ${wins[top.code]}টি মেট্রিকে সেরা${top.stars?`, ভ্যালুয়েশন ${advStars(top.stars)}`:''}</div>
+    ${qual?`<div>💎 সবচেয়ে মানসম্পন্ন ব্যবসা (ROE): <b>${advEsc(qual.code)}</b> (${advN(qual.roe,1)}%)</div>`:''}
+    ${cheap?`<div>💰 ফেয়ার ভ্যালুর তুলনায় সবচেয়ে সস্তা: <b>${advEsc(cheap.code)}</b> (আপসাইড ${advPct(cheap.upside,1)})</div>`:''}
+    ${qual&&cheap&&qual.code!==cheap.code?`<div class="adv-sub" style="margin-top:6px">মান ও দাম আলাদা কোম্পানিতে — দীর্ঘমেয়াদে সাধারণত "ভালো ব্যবসা, যুক্তিসঙ্গত দাম" (${advEsc(qual.code)}) নিরাপদ; সস্তাটা (${advEsc(cheap.code)}) কেনার আগে কেন সস্তা তা যাচাই করুন।</div>`:''}
+    <div class="adv-sub" style="margin-top:6px">⚖️ স্বয়ংক্রিয় তুলনা, বিনিয়োগ পরামর্শ নয়।</div></div>`;
+  // history charts aligned by year
+  const years=[...new Set(ms.flatMap(m=>Object.keys(m.hist)))].sort().slice(-12);
+  const cols=['var(--accent2)','#22c55e','#f59e0b','#ef4444','#06b6d4','#a855f7'];
+  const chart=(title,key,norm)=>{ const ser=ms.map((m,i)=>{ let v=years.map(y=>(m.hist[y]||{})[key]); v=v.map(x=>fnOk(x)?x:null);
+      if(norm){ const b=v.find(x=>x!=null&&x>0); v=v.map(x=>x!=null&&b?x/b*100:null); } return {v,color:cols[i],w:2,n:m.code}; }).filter(s=>s.v.some(x=>x!=null));
+    if(!ser.length) return ''; return `<div class="chart-card adv-card"><div class="chart-card-title"><span>${title}</span></div>${advLineSvg(ser,{h:170,dates:years})}<div class="adv-legend">${ser.map(s=>`<span style="color:${s.color}">━ ${advEsc(s.n)}</span>`).join('')}</div></div>`; };
+  h+=`<div class="adv-grid2">${chart('ROE % — বছরভিত্তিক','roe')}${chart('EPS প্রবৃদ্ধি (প্রথম বছর = ১০০)','eps',true)}${chart('নিট মুনাফা প্রবৃদ্ধি (প্রথম বছর = ১০০)','profit',true)}${chart('NAV/শেয়ার প্রবৃদ্ধি (প্রথম বছর = ১০০)','nav',true)}</div>`;
+  const snows=ms.filter(m=>m.snowObj);
+  if(snows.length>=2) h+=`<div class="chart-card adv-card"><div class="chart-card-title"><span>❄️ স্নোফ্লেক পাশাপাশি</span></div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px">${snows.map(m=>`<div><div style="text-align:center;font-weight:700">${advEsc(m.code)}</div>${advSnowflake(m.snowObj)}</div>`).join('')}</div></div>`;
+  return h;
 }
