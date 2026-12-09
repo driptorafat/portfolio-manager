@@ -12,7 +12,7 @@ const ADV = { data:null, stocks:null, companies:null, dsex:null, prices:{}, load
 
 const ADV_VIEWS = [
   ['overview','🏠 সারসংক্ষেপ'], ['trading','📈 ট্রেডিং সিগন্যাল'], ['longterm','🏦 লং-টার্ম'],
-  ['holdings','💼 আমার শেয়ারের পরামর্শ'], ['stock','🔍 শেয়ার বিশ্লেষণ'], ['guide','📚 গাইড'],
+  ['holdings','💼 আমার শেয়ারের পরামর্শ'], ['stock','🔍 শেয়ার বিশ্লেষণ'], ['fin','📑 ফাইনান্সিয়াল রিপোর্ট'], ['guide','📚 গাইড'],
 ];
 const ADV_LIST_BN = {
   'QVM Top (Stockopedia-style)':'QVM সেরা (মান+দাম+গতি)', 'Value — Graham Defensive':'ভ্যালু — গ্রাহাম',
@@ -27,7 +27,7 @@ function advPct(v, d=1, sign=true){ if(v==null||isNaN(v)) return '—'; return (
 function advCls(v){ return v==null||isNaN(v)?'zero':v>=0?'pos':'neg'; }
 function advStars(n){ n=Math.round(n||0); return '<span style="color:#f59e0b;letter-spacing:1px">'+'★'.repeat(n)+'</span><span style="color:var(--border)">'+'★'.repeat(Math.max(0,5-n))+'</span>'; }
 function advPrefs(){
-  state.advisorPrefs = Object.assign({capital:500000, risk:1, maxPos:15}, state.advisorPrefs||{});
+  state.advisorPrefs = Object.assign({capital:500000, risk:1, maxPos:15, coe:15, rf:11, tg:5, mos:30}, state.advisorPrefs||{});
   return state.advisorPrefs;
 }
 function advQty(entry, stop){
@@ -90,9 +90,10 @@ function advDraw(){
   let body='';
   if(ADV.data){
     try{
-      body=({overview:advViewOverview, trading:advViewTrading, longterm:advViewLT, holdings:advViewHoldings, stock:advViewStock, guide:advViewGuide}[ADV.view]||advViewOverview)();
+      body=({overview:advViewOverview, trading:advViewTrading, longterm:advViewLT, holdings:advViewHoldings, stock:advViewStock, fin:advViewFin, guide:advViewGuide}[ADV.view]||advViewOverview)();
     }catch(e){ console.error(e); body=`<div class="adv-note adv-bad">দেখাতে সমস্যা: ${advEsc(e.message)}</div>`; }
   } else if(ADV.view==='guide') body=advViewGuide();
+  else if(ADV.view==='fin'&&ADV.err) body=advViewFin();
   root.innerHTML=seg+head+status+body+`<div class="adv-disc">⚖️ নিয়মভিত্তিক বিশ্লেষণ — লাইসেন্সপ্রাপ্ত বিনিয়োগ উপদেষ্টার পরামর্শ নয়। সিগন্যাল ভুল হতে পারে; সিদ্ধান্ত ও ঝুঁকি আপনার।</div>`;
   if(ADV.view==='stock'){ const i=document.getElementById('adv-sym-input'); if(i&&!ADV.sym) i.focus(); }
 }
@@ -343,6 +344,9 @@ function advOpenPrefs(){
     <div class="form-group"><label>প্রতি ট্রেডে ঝুঁকি (মূলধনের %)</label><input id="adv-p-risk" type="number" step="0.25" value="${p.risk}"></div>
     <div class="form-group"><label>একটা শেয়ারে সর্বোচ্চ (মূলধনের %)</label><input id="adv-p-max" type="number" value="${p.maxPos}"></div>
     <div class="adv-sub" style="margin-bottom:12px">পেশাদাররা সাধারণত প্রতি ট্রেডে ০.৫–২% ঝুঁকি নেন। এগুলো আপনার ক্লাউড ডেটার সাথে সব ডিভাইসে সিঙ্ক হয়।</div>
+    <div style="font-weight:700;margin-bottom:8px">আপলোড করা রিপোর্টের ভ্যালুয়েশন অনুমান</div>
+    <div class="form-row"><div class="form-group"><label>কস্ট অব ইকুইটি %</label><input id="adv-p-coe" type="number" step="0.5" value="${p.coe}"></div><div class="form-group"><label>ঝুঁকিমুক্ত হার % (বন্ড)</label><input id="adv-p-rf" type="number" step="0.5" value="${p.rf}"></div></div>
+    <div class="form-row"><div class="form-group"><label>টার্মিনাল প্রবৃদ্ধি %</label><input id="adv-p-tg" type="number" step="0.5" value="${p.tg}"></div><div class="form-group"><label>মার্জিন অব সেফটি %</label><input id="adv-p-mos" type="number" step="5" value="${p.mos}"></div></div>
     <button class="btn-primary" style="width:100%" onclick="advSavePrefs()">সংরক্ষণ</button></div></div>`;
   document.body.insertAdjacentHTML('beforeend', html);
 }
@@ -351,6 +355,9 @@ function advSavePrefs(){
   p.capital=Math.max(0,+document.getElementById('adv-p-cap').value||p.capital);
   p.risk=Math.min(10,Math.max(0.1,+document.getElementById('adv-p-risk').value||p.risk));
   p.maxPos=Math.min(100,Math.max(1,+document.getElementById('adv-p-max').value||p.maxPos));
+  p.coe=fnClip(+document.getElementById('adv-p-coe').value||p.coe,5,30); p.rf=fnClip(+document.getElementById('adv-p-rf').value||p.rf,1,25);
+  p.tg=fnClip(+document.getElementById('adv-p-tg').value||0,0,10); p.mos=fnClip(+document.getElementById('adv-p-mos').value||p.mos,0,70);
+  FINV.whatif=null;
   save(); document.getElementById('adv-prefs').remove(); advDraw(); toast('সংরক্ষিত','success');
 }
 
@@ -440,7 +447,289 @@ function advInjectCss(){
   .adv-det{padding:6px 0;border-bottom:1px solid var(--border);font-size:13px}
   .adv-det summary{cursor:pointer}
   .adv-guide h3{font-size:15px;margin:14px 0 6px}.adv-guide p,.adv-guide li{font-size:13px;line-height:1.7;color:var(--text)}.adv-guide ul{padding-left:20px}
+  .adv-grid3{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+  .adv-grid3 .adv-setup{margin-top:0}
+  .fin-in{width:86px;background:var(--surface2);border:1px solid var(--border);border-radius:5px;color:var(--text);padding:4px 6px;font-size:12px;text-align:right}
+  .fin-in:focus{border-color:var(--accent);outline:none}
+  .fin-edit td,.fin-edit th{padding:3px 5px}
+  .fin-h{font-weight:700;font-size:15px;margin:16px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--border)}
   .adv-disc{font-size:11px;color:var(--muted);margin:18px 0 8px;text-align:center}
   @media(max-width:760px){.adv-grid2{grid-template-columns:1fr}.adv-input{min-width:0;width:100%}}`;
   document.head.appendChild(s);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 📑 Financial report upload & analysis (analytics in advisor/fin.js)
+// Data lives in state.advisorFin[CODE] = {annual:{period:{field:v}}, quarterly:{...}, updated}
+// and syncs to the cloud with the rest of the portfolio.
+// ═══════════════════════════════════════════════════════════════════════════
+const FINV = { code:null, type:'annual', sec:'report', pdf:null, pdfBusy:false, whatif:null, cmpA:null, cmpB:null, showEdit:false };
+function finStore(){ state.advisorFin=state.advisorFin||{}; return state.advisorFin; }
+function finFrame(code,type){ const d=((finStore()[code]||{})[type])||{}; return {periods:Object.keys(d).sort(), data:d}; }
+function finSaveFrame(code,type,frame){
+  const st=finStore(); st[code]=st[code]||{}; st[code][type]=frame.data; st[code].updated=new Date().toISOString().slice(0,10);
+  save(); advDraw();
+}
+function finSizeKb(){ try{ return Math.round(JSON.stringify(state).length/1024); }catch(_){ return 0; } }
+function advLoadScript(src){ return new Promise((res,rej)=>{ if(document.querySelector(`script[src="${src}"]`)){ res(); return; } const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=()=>rej(new Error('লাইব্রেরি লোড হয়নি: '+src)); document.head.appendChild(s); }); }
+const FIN_XLSX_URL='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+const FIN_PDFJS_URL='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
+async function finNeedXlsx(){ if(!window.XLSX) await advLoadScript(FIN_XLSX_URL); return window.XLSX; }
+async function finNeedPdf(){ if(!window.pdfjsLib){ await advLoadScript(FIN_PDFJS_URL); window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'; } return window.pdfjsLib; }
+function finSettings(){ const p=advPrefs(); return {coe:p.coe, rf:p.rf, tg:p.tg, mos:p.mos}; }
+
+function finPickCode(v){ v=(v||'').trim().toUpperCase().replace(/\s+/g,''); if(!v) return; FINV.code=v; FINV.pdf=null; FINV.whatif=null; FINV.cmpA=FINV.cmpB=null; FINV.showEdit=false; if(!ADV.companies) advLoadCompanies(); advDraw(); }
+function finSetType(t){ FINV.type=t; FINV.whatif=null; FINV.cmpA=FINV.cmpB=null; advDraw(); }
+
+async function finTemplate(fmt){
+  const yrs=[]; const y0=new Date().getFullYear()-5; for(let y=y0;y<y0+5;y++) yrs.push(FINV.type==='quarterly'?y+'-Q4':String(y));
+  const rows=[['field','label',...yrs], ...FIN_FIELDS.map(f=>[f[0],f[1],...yrs.map(()=> '')])];
+  if(fmt==='csv'){ const csv='﻿'+rows.map(r=>r.map(c=>/[",\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c).join(',')).join('\n'); finDownload(new Blob([csv],{type:'text/csv'}),'financials_template.csv'); return; }
+  try{ const X=await finNeedXlsx(); const wb=X.utils.book_new();
+    X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(rows), 'financials');
+    X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet([['Instructions / নির্দেশনা'],['প্রতিটি কলাম একটি বছর (যেমন 2024) বা কোয়ার্টার (যেমন 2024-Q3)।'],['সব টাকার অঙ্ক একই এককে দিন (যেমন মিলিয়ন টাকা)। শেয়ার সংখ্যা মিলিয়নে।'],['EPS, DPS, NAV per share, price — টাকায় (শেয়ারপ্রতি)।'],['Capex ও Dividends paid ধনাত্মক সংখ্যা হিসেবে দিন।'],['যা জানা নেই খালি রাখুন।']]), 'README');
+    X.writeFile(wb,'financials_template.xlsx'); }
+  catch(e){ toast(e.message,'error'); }
+}
+function finDownload(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500); }
+
+async function finUploadSheets(input){
+  const files=[...input.files]; input.value=''; if(!files.length||!FINV.code) return;
+  let merged=finFrame(FINV.code,FINV.type), added=0, msgs=[];
+  for(const file of files){
+    try{
+      let fr;
+      if(/\.csv$|\.txt$/i.test(file.name)) fr=finParseCsv(await file.text());
+      else{ const X=await finNeedXlsx(); const wb=X.read(await file.arrayBuffer(),{type:'array'}); fr={periods:[],data:{}};
+        wb.SheetNames.filter(n=>n.toLowerCase()!=='readme').forEach(n=>{ fr=finMerge(fr, finParseRows(X.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:''}))); }); }
+      if(!fr.periods.length){ msgs.push(`${file.name}: কোনো বছর/কোয়ার্টার কলাম পাওয়া যায়নি (কলামের নাম 2024 বা 2024-Q1 এর মতো হতে হবে)`); continue; }
+      merged=finMerge(merged,fr); added+=fr.periods.length; msgs.push(`${file.name}: ${fr.periods.length}টি পিরিয়ড (${fr.periods[0]}–${fr.periods[fr.periods.length-1]})`);
+    }catch(e){ msgs.push(`${file.name}: পড়া যায়নি (${e.message})`); }
+  }
+  if(added) finSaveFrame(FINV.code,FINV.type,merged);
+  toast(added?`✅ ${added}টি পিরিয়ড যোগ হলো`:'কিছু যোগ হয়নি', added?'success':'error');
+  FINV.lastMsgs=msgs; advDraw();
+}
+async function finUploadPdf(input){
+  const file=input.files[0]; input.value=''; if(!file||!FINV.code) return;
+  FINV.pdfBusy=true; FINV.pdf=null; FINV.pdfProg='PDF লাইব্রেরি লোড হচ্ছে…'; advDraw();
+  try{
+    await finNeedPdf();
+    const texts=await finPdfPageTexts(await file.arrayBuffer(),(i,n)=>{ FINV.pdfProg=`পৃষ্ঠা পড়া হচ্ছে ${i}/${n}…`; const el=document.getElementById('fin-pdf-prog'); if(el) el.textContent=FINV.pdfProg; });
+    const res=finExtractFromTexts(texts); res.name=file.name; FINV.pdf=res;
+  }catch(e){ FINV.pdf={error:e.message||String(e), name:file.name}; }
+  FINV.pdfBusy=false; advDraw();
+}
+function finPdfSave(){
+  const res=FINV.pdf; if(!res||!res.frame) return;
+  const sel=[...document.querySelectorAll('.fin-pdf-yr:checked')].map(x=>x.value);
+  const add={periods:sel, data:Object.fromEntries(sel.map(p=>[p,res.frame.data[p]]))};
+  finSaveFrame(FINV.code,FINV.type,finMerge(finFrame(FINV.code,FINV.type),add)); FINV.pdf=null; FINV.showEdit=true; advDraw();
+  toast(`✅ ${sel.length}টি বছর সংরক্ষিত — নিচের টেবিলে মিলিয়ে নিন`,'success');
+}
+function finPasteSave(){
+  const t=document.getElementById('fin-paste').value; const fr=finParseCsv(t);
+  if(!fr.periods.length) return toast('CSV থেকে কোনো পিরিয়ড পাওয়া যায়নি — প্রথম লাইনে field,2023,2024… থাকতে হবে','error');
+  finSaveFrame(FINV.code,FINV.type,finMerge(finFrame(FINV.code,FINV.type),fr)); toast(`✅ ${fr.periods.length}টি পিরিয়ড যোগ হলো`,'success');
+}
+function finCopyPrompt(){ navigator.clipboard.writeText(FIN_CLAUDE_PROMPT).then(()=>toast('প্রম্পট কপি হয়েছে — claude.ai তে PDF সহ পেস্ট করুন','success'),()=>toast('কপি হয়নি','error')); }
+function finCell(code,type,p,k,el){
+  const st=finStore(); st[code]=st[code]||{}; st[code][type]=st[code][type]||{}; const d=st[code][type];
+  const v=finToNum(el.value); d[p]=d[p]||{}; if(v==null) delete d[p][k]; else d[p][k]=v;
+  if(!Object.keys(d[p]).length) delete d[p];
+  st[code].updated=new Date().toISOString().slice(0,10); save();
+  clearTimeout(window._finT); window._finT=setTimeout(advDraw,900);
+}
+function finAddPeriod(){
+  const el=document.getElementById('fin-newp'); const p=finNormPeriod(el.value||'');
+  if(!FIN_PERIOD_RE.test(p)) return toast('পিরিয়ড লিখুন যেমন 2025 বা 2025-Q1','error');
+  const st=finStore(); st[FINV.code]=st[FINV.code]||{}; st[FINV.code][FINV.type]=st[FINV.code][FINV.type]||{};
+  st[FINV.code][FINV.type][p]=st[FINV.code][FINV.type][p]||{price:null}; delete st[FINV.code][FINV.type][p].price;
+  // keep an empty period visible in the editor
+  FINV.extraPeriods=(FINV.extraPeriods||[]).concat(p); save(); advDraw();
+}
+function finDelPeriod(p){ if(!confirm(p+' পিরিয়ডের সব সংখ্যা মুছবেন?')) return; const d=(finStore()[FINV.code]||{})[FINV.type]||{}; delete d[p]; save(); advDraw(); }
+function finDelCompany(code){ if(!confirm(code+' এর সব আপলোড করা আর্থিক বিবরণী (বার্ষিক ও কোয়ার্টারলি) মুছবেন? এটা ফেরত আনা যাবে না।')) return; delete finStore()[code]; if(FINV.code===code) FINV.code=null; save(); advDraw(); }
+
+function advViewFin(){
+  const st=finStore(), have=Object.keys(st).sort(), codes=Object.keys(ADV.stocks||{}).sort();
+  let h=`<div class="adv-note">যেকোনো কোম্পানির ১০/১৫/২০ বছরের বা কোয়ার্টারের আর্থিক বিবরণী দিন — Excel/CSV টেমপ্লেট, PDF (ফ্রি রিডার) বা claude.ai থেকে পাওয়া CSV। বিশ্লেষণ পুরোটাই আপনার ব্রাউজারে হয়; ডেটা আপনার ক্লাউড অ্যাকাউন্টে সিঙ্ক হয়।</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+    <input class="adv-input" list="adv-codes2" placeholder="কোম্পানির কোড, যেমন SQURPHARMA" value="${advEsc(FINV.code||'')}" onchange="finPickCode(this.value)" onkeydown="if(event.key==='Enter')finPickCode(this.value)">
+    <datalist id="adv-codes2">${codes.map(c=>`<option value="${c}">`).join('')}</datalist>
+    ${have.map(c=>`<button class="adv-chipbtn${FINV.code===c?' on':''}" onclick="finPickCode('${c}')">${c} <span style="opacity:.7">${Object.keys(st[c].annual||{}).length}ব/${Object.keys(st[c].quarterly||{}).length}ক</span></button>`).join('')}
+  </div>`;
+  if(!FINV.code) return h+'<div class="adv-empty">উপরে একটা কোম্পানির কোড লিখুন বা বাছুন। নিজের তৈরি কোম্পানির নামও দেওয়া যায় (যেমন DEMO)।</div>';
+  const code=FINV.code, fr=finFrame(code,FINV.type);
+  h+=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><div class="seg-toggle" style="margin:0"><button class="seg-btn${FINV.type==='annual'?' active':''}" onclick="finSetType('annual')">বার্ষিক</button><button class="seg-btn${FINV.type==='quarterly'?' active':''}" onclick="finSetType('quarterly')">কোয়ার্টারলি</button></div>
+    <b>${advEsc(code)}</b> <span class="adv-sub">${fr.periods.length?fr.periods.length+'টি পিরিয়ড: '+fr.periods[0]+' – '+fr.periods[fr.periods.length-1]:'এখনো কোনো ডেটা নেই'}</span>
+    ${st[code]?`<button class="mini-btn" style="margin-left:auto;color:var(--red)" onclick="finDelCompany('${code}')">🗑️ মুছুন</button>`:''}</div>`;
+  h+=finInputCard(code,fr);
+  if(fr.periods.length) h+=finAnalysis(code,fr);
+  const kb=finSizeKb(); if(kb>600) h+=`<div class="adv-note adv-bad">⚠️ আপনার মোট ডেটা ${kb} KB — ক্লাউড সিঙ্কের সীমা প্রায় ১০০০ KB। পুরনো কোয়ার্টারলি ডেটা মুছে জায়গা করুন।</div>`;
+  return h;
+}
+function finInputCard(code,fr){
+  const open=!fr.periods.length||FINV.showEdit||FINV.pdf||FINV.pdfBusy;
+  let h=`<details class="chart-card adv-card" ${open?'open':''}><summary style="cursor:pointer;font-weight:700">📥 ডেটা দিন / সংশোধন করুন</summary><div style="margin-top:12px">
+  <div class="adv-grid3">
+    <div class="adv-setup"><b>১. Excel / CSV</b><div class="adv-sub">টেমপ্লেট নামিয়ে পূরণ করে আপলোড করুন (একসাথে অনেক ফাইল দেওয়া যায়)। সব টাকার অঙ্ক এক এককে — যেমন মিলিয়ন টাকা।</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="mini-btn" onclick="finTemplate('xlsx')">⬇️ Excel টেমপ্লেট</button><button class="mini-btn" onclick="finTemplate('csv')">⬇️ CSV</button>
+      <label class="mini-btn" style="cursor:pointer">⬆️ ফাইল আপলোড<input type="file" accept=".xlsx,.xls,.csv,.txt" multiple style="display:none" onchange="finUploadSheets(this)"></label></div></div>
+    <div class="adv-setup"><b>২. PDF বার্ষিক রিপোর্ট (ফ্রি)</b><div class="adv-sub">লেখাভিত্তিক PDF থেকে নিজে থেকে সংখ্যা পড়ে (স্ক্যান করা ছবির PDF হবে না)। সংরক্ষণের আগে মিলিয়ে নিন।</div>
+      <label class="mini-btn" style="cursor:pointer;display:inline-block;margin-top:8px">📄 PDF বাছুন<input type="file" accept=".pdf" style="display:none" onchange="finUploadPdf(this)"></label></div>
+    <div class="adv-setup"><b>৩. claude.ai দিয়ে (ফ্রি, সবচেয়ে নির্ভুল)</b><div class="adv-sub">প্রম্পট কপি করে claude.ai তে PDF সহ পাঠান, উত্তরের CSV এখানে পেস্ট করুন।</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="mini-btn" onclick="finCopyPrompt()">📋 প্রম্পট কপি</button></div>
+      <textarea id="fin-paste" class="adv-input" style="width:100%;min-width:0;height:70px;margin-top:6px;font-family:monospace;font-size:11px" placeholder="field,2023,2024&#10;revenue,1234,1400&#10;…"></textarea>
+      <button class="mini-btn" style="margin-top:4px" onclick="finPasteSave()">➕ যোগ করুন</button></div>
+  </div>`;
+  if(FINV.lastMsgs&&FINV.lastMsgs.length){ h+=`<div class="adv-note" style="margin-top:10px">${FINV.lastMsgs.map(advEsc).join('<br>')}</div>`; FINV.lastMsgs=null; }
+  if(FINV.pdfBusy) h+=`<div class="adv-note" id="fin-pdf-prog" style="margin-top:10px">${advEsc(FINV.pdfProg||'')}</div>`;
+  if(FINV.pdf) h+=finPdfPreview(FINV.pdf);
+  // editor
+  const periods=[...new Set(fr.periods.concat((FINV.extraPeriods||[])))].sort();
+  if(periods.length){
+    h+=`<div style="margin-top:14px;font-weight:700">✏️ টেবিল — যেকোনো ঘরে ক্লিক করে সংশোধন করুন (নিজে থেকে সেভ হয়)</div>
+    <div class="table-wrap" style="max-height:520px;overflow:auto;margin-top:6px"><table class="adv-table fin-edit"><thead><tr><th style="position:sticky;left:0;background:var(--surface);z-index:2">ফিল্ড</th>${periods.map(p=>`<th>${p} <span style="cursor:pointer;color:var(--red)" title="মুছুন" onclick="finDelPeriod('${p}')">✕</span></th>`).join('')}</tr></thead><tbody>
+    ${FIN_FIELDS.map(([k,l])=>`<tr><td style="position:sticky;left:0;background:var(--surface);font-size:11.5px;max-width:230px">${advEsc(l)}</td>${periods.map(p=>{const v=((fr.data[p]||{})[k]); return `<td><input class="fin-in" value="${v==null?'':v}" onchange="finCell('${code}','${FINV.type}','${p}','${k}',this)"></td>`;}).join('')}</tr>`).join('')}
+    </tbody></table></div>`;
+  }
+  h+=`<div style="display:flex;gap:6px;margin-top:8px;align-items:center"><input id="fin-newp" class="adv-input" style="min-width:0;width:140px" placeholder="${FINV.type==='quarterly'?'2025-Q1':'2025'}"><button class="mini-btn" onclick="finAddPeriod()">➕ নতুন পিরিয়ড (হাতে লিখতে)</button></div>`;
+  return h+'</div></details>';
+}
+function finPdfPreview(res){
+  if(res.error) return `<div class="adv-note adv-bad" style="margin-top:10px">${advEsc(res.name)}: পড়া যায়নি — ${advEsc(res.error)}</div>`;
+  const info=res.info, fr=res.frame;
+  if(info.scanned||!fr.periods.length) return `<div class="adv-note adv-bad" style="margin-top:10px">${advEsc(res.name)}: ${info.scanned?'এটা স্ক্যান করা (ছবির) PDF — লেখা নেই। claude.ai পদ্ধতি ব্যবহার করুন।':'কোনো আর্থিক বিবরণীর সংখ্যা পাওয়া যায়নি। claude.ai পদ্ধতি বা Excel টেমপ্লেট ব্যবহার করুন।'}</div>`;
+  const found=Object.keys(info.found), miss=FIN_KEYS.filter(k=>!found.includes(k)&&!['price','stock_dividend_pct','dps'].includes(k));
+  return `<div class="adv-setup" style="margin-top:12px;border:1px solid var(--accent)"><b>📄 ${advEsc(res.name)}</b> — ${info.pages} পৃষ্ঠা · একক: ${advEsc(info.unit||'?')} → মিলিয়ন টাকায় রূপান্তরিত · ${info.consolidated?'Consolidated বিবরণী':'Separate বিবরণী'} · বিবরণীর পৃষ্ঠা ${info.statement_pages.slice(0,8).join(', ')||'—'}
+    <div class="adv-sub">পাওয়া গেছে ${found.length}টি ফিল্ড। ${miss.length?'পাওয়া যায়নি: '+miss.map(k=>advEsc(FIN_LABEL[k].split(' / ')[0])).join(', '):''}</div>
+    <div class="table-wrap" style="margin-top:8px;max-height:360px;overflow:auto"><table class="adv-table"><thead><tr><th>ফিল্ড</th>${fr.periods.map(p=>`<th><label><input type="checkbox" class="fin-pdf-yr" value="${p}" checked> ${p}</label></th>`).join('')}</tr></thead><tbody>
+    ${FIN_KEYS.filter(k=>fr.periods.some(p=>(fr.data[p]||{})[k]!=null)).map(k=>`<tr><td style="font-size:11.5px">${advEsc(FIN_LABEL[k])}</td>${fr.periods.map(p=>`<td>${advN((fr.data[p]||{})[k])}</td>`).join('')}</tr>`).join('')}
+    </tbody></table></div>
+    <div class="adv-warn">⚠️ PDF থেকে পড়া সংখ্যা ভুল হতে পারে — বিশেষ করে একক (টাকা/হাজার/মিলিয়ন) ও কলামের বছর মিলিয়ে নিন।</div>
+    <div style="display:flex;gap:6px;margin-top:8px"><button class="btn-primary" style="flex:0;padding:8px 16px;white-space:nowrap" onclick="finPdfSave()">✅ বাছাই করা বছর সংরক্ষণ</button><button class="mini-btn" onclick="FINV.pdf=null;advDraw()">বাতিল</button></div></div>`;
+}
+
+function finAnalysis(code, fr){
+  const lt=advLT(code), c=ADV.companies&&ADV.companies[code];
+  const sector=(lt&&lt.sector)||(c&&c.p&&c.p.sector);
+  const sectorPe=sector&&ADV.data&&ADV.data.sector_pe?ADV.data.sector_pe[sector]:null;
+  const prof=c&&c.p?{category:c.p.category,sponsor:c.p.sponsor}:null;
+  const price=finPriceFor(code);
+  const s=finSettings();
+  let R; try{ R=finReport(code,fr,s,price,sectorPe,prof); }catch(e){ console.error(e); return `<div class="adv-note adv-bad">বিশ্লেষণে সমস্যা: ${advEsc(e.message)}</div>`; }
+  const secs=[['report','🧑‍💼 উপদেষ্টা রিপোর্ট'],['yoy','📊 বছরভিত্তিক তুলনা'],['charts','📈 চার্ট'],['ratios','🧮 রেশিও'],['scores','🩺 স্কোর (F/Z/M)'],['common','📐 কমন-সাইজ'],['whatif','💰 ভ্যালুয়েশন (What-if)'],['export','⬇️ ডাউনলোড']];
+  let h=`<div class="adv-chips" style="margin-top:6px">${secs.map(([k,l])=>`<button class="adv-chipbtn${FINV.sec===k?' on':''}" onclick="FINV.sec='${k}';advDraw()">${l}</button>`).join('')}</div>`;
+  const P=fr.periods;
+  if(FINV.type==='quarterly'&&P.length>=4){ const t=finTTM(fr); if(t) h+=`<div class="adv-note">📅 TTM (শেষ ৪ কোয়ার্টার ${P.slice(-4)[0]}–${P[P.length-1]}): রাজস্ব ${advN(t.revenue)} · নিট মুনাফা ${advN(t.net_profit)} · EPS ${advN(t.eps)}${price&&t.eps>0?` · TTM P/E ${advN(price/t.eps,1)}`:''}</div>`; }
+  h+=`<div class="chart-card adv-card">`+({report:finSecReport, yoy:finSecYoY, charts:finSecCharts, ratios:finSecRatios, scores:finSecScores, common:finSecCommon, whatif:finSecWhatIf, export:finSecExport}[FINV.sec]||finSecReport)(code,fr,R,s,sectorPe)+'</div>';
+  return h;
+}
+const FIN_KEY_COLS=['Revenue','Net Profit','EPS','NAV/share','DPS','Gross Margin %','Net Margin %','ROE %','ROIC %','Debt/Equity','Current Ratio','Operating Cash Flow','Free Cash Flow','OCF / Net Profit','Payout %'];
+function finFmtR(k,v){ if(v==null) return '—'; const d=/%|Ratio|Equity|Coverage|Turnover|\/ Net|\/ Dep|P\/E|P\/B/.test(k)?(Math.abs(v)<10?2:1):(Math.abs(v)<100?2:0); return advN(v,d); }
+function finSecReport(code,fr,R,s,sectorPe){
+  const P=fr.periods, v=R.verdict;
+  return `<h3 style="margin:0 0 4px">${advEsc(code)} — আর্থিক উপদেষ্টা রিপোর্ট</h3>
+  <div class="adv-sub">বিশ্লেষিত সময়কাল: <b>${P[0]} – ${P[P.length-1]}</b> (${P.length} পিরিয়ড) · বর্তমান/শেষ দাম: <b>${advN(R.price)} টাকা</b>${sectorPe?` · সেক্টর P/E ${advN(sectorPe,1)}`:''}</div>
+  ${!advPrice(code)?`<div class="adv-sub" style="margin-top:6px">এটি DSE-র লাইভ দামের তালিকায় নেই — বর্তমান দাম লিখুন: <input class="fin-in" value="${(finStore()[code]||{}).px||''}" placeholder="টাকা" onchange="finSetPx(this.value)"></div>`:''}
+  <div class="fin-h">১. সারসংক্ষেপ ও সুপারিশ</div>
+  <div>ব্যবসার মান: <b>${R.quality}</b> (স্কোর ${R.score}) · ভ্যালুয়েশন: ${v.stars?advStars(v.stars):'—'} ${advEsc(v.label)}${v.upside_pct!=null?` (সম্ভাব্য আপসাইড ${advPct(v.upside_pct,1)})`:''}</div>
+  <div class="adv-setup" style="font-size:14px">সুপারিশ: ${R.rec}</div>
+  <div class="fin-h">২. কোথায় কেনা যায় — প্রাইস জোন</div>${R.zones.length?R.zones.map(z=>`<div>${z}</div>`).join('')+advZoneBar(R.fv.zones,R.price):'<div class="adv-sub">EPS/NAV ডেটা লাগবে।</div>'}
+  <div class="fin-h">৩. শক্তি</div>${R.strengths.map(x=>`<div>✅ ${advEsc(x)}</div>`).join('')||'—'}
+  <div class="fin-h">৪. ঝুঁকি ও দুর্বলতা</div>${R.risks.map(x=>`<div>⚠️ ${advEsc(x)}</div>`).join('')||'<div>উল্লেখযোগ্য ঝুঁকি পাওয়া যায়নি (তবুও নোটগুলো পড়ুন)</div>'}
+  <div class="fin-h">৫. প্রবৃদ্ধির ধারা</div><div>${advEsc(R.trends)}</div>${finCagrHtml(R.cg)}
+  <div class="fin-h">৬. ভ্যালুয়েশন মডেল</div><table class="adv-mini">${Object.entries(R.fv.models||{}).map(([k,x])=>`<tr><td>${advEsc(k)}</td><td>${advN(x)}</td></tr>`).join('')}</table>
+  <div class="adv-sub">অনুমান: প্রবৃদ্ধি ${advN(R.inputs.growth_pct,1)}%, কস্ট অব ইকুইটি ${s.coe}%, টার্মিনাল প্রবৃদ্ধি ${s.tg}%, স্বাভাবিক EPS ${advN(R.inputs.norm_eps)} (⚙️ মূলধন ও ঝুঁকি থেকে বদলান)</div>
+  <div class="fin-h">৭. করণীয়</div>${R.todo.map(x=>`<div>${advEsc(x)}</div>`).join('')}
+  <div class="adv-sub" style="margin-top:10px">⚖️ এটি স্বয়ংক্রিয় বিশ্লেষণ, লাইসেন্সপ্রাপ্ত বিনিয়োগ পরামর্শ নয়। সিদ্ধান্তের আগে মূল রিপোর্ট ও নিজের ঝুঁকি সক্ষমতা যাচাই করুন।</div>`;
+}
+function finCagrHtml(cg){
+  if(!cg.rows.length) return '';
+  return `<div class="table-wrap" style="margin-top:8px"><table class="adv-table"><thead><tr><th>CAGR %</th>${cg.windows.map(w=>`<th>${w}</th>`).join('')}</tr></thead><tbody>${cg.rows.map(r=>`<tr><td style="font-size:11.5px">${advEsc(r.label)}</td>${cg.windows.map(w=>`<td class="pnl ${advCls(r[w])}">${r[w]==null?'—':advPct(r[w],1)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function finHeat(v){ if(v==null) return ''; const x=fnClip(v,-30,30)/30; return x>=0?`background:rgba(34,197,94,${(x*.35).toFixed(2)})`:`background:rgba(239,68,68,${(-x*.35).toFixed(2)})`; }
+function finSecYoY(code,fr,R){
+  const P=fr.periods, cols=FIN_KEY_COLS.filter(k=>R.r[k]&&R.r[k].some(fnOk));
+  let h=`<div style="font-weight:700;margin-bottom:6px">মান ও আগের পিরিয়ডের তুলনায় পরিবর্তন — সবুজ = বৃদ্ধি, লাল = কমেছে</div><div class="table-wrap" style="overflow:auto"><table class="adv-table"><thead><tr><th>মেট্রিক</th>${P.map(p=>`<th>${p}</th>`).join('')}</tr></thead><tbody>
+  ${cols.map(k=>{ const a=R.r[k]; return `<tr><td style="font-size:11.5px;white-space:nowrap">${advEsc(k)}</td>${a.map((v,i)=>{ const ch=i>0&&fnOk(v)&&fnOk(a[i-1])&&a[i-1]!==0?(v/a[i-1]-1)*100:null; return `<td style="${finHeat(ch)}">${finFmtR(k,v)}${ch!=null?`<div style="font-size:10px;opacity:.8">${advPct(ch,0)}</div>`:''}</td>`; }).join('')}</tr>`; }).join('')}
+  </tbody></table></div>${finCagrHtml(R.cg)}`;
+  const a=FINV.cmpA&&P.includes(FINV.cmpA)?FINV.cmpA:P[0], b=FINV.cmpB&&P.includes(FINV.cmpB)?FINV.cmpB:P[P.length-1];
+  const ia=P.indexOf(a), ib=P.indexOf(b);
+  h+=`<div style="font-weight:700;margin:14px 0 6px">দুই পিরিয়ড পাশাপাশি: <select class="adv-input" style="min-width:0;width:auto" onchange="FINV.cmpA=this.value;advDraw()">${P.map(p=>`<option${p===a?' selected':''}>${p}</option>`).join('')}</select> বনাম <select class="adv-input" style="min-width:0;width:auto" onchange="FINV.cmpB=this.value;advDraw()">${P.map(p=>`<option${p===b?' selected':''}>${p}</option>`).join('')}</select></div>
+  <table class="adv-mini"><tr><th>মেট্রিক</th><th>${a}</th><th>${b}</th><th>পরিবর্তন</th></tr>${cols.map(k=>{ const x=R.r[k][ia], y=R.r[k][ib], ch=fnOk(x)&&fnOk(y)&&x!==0?(y/x-1)*100:null; return `<tr><td>${advEsc(k)}</td><td>${finFmtR(k,x)}</td><td>${finFmtR(k,y)}</td><td class="pnl ${advCls(ch)}">${ch==null?'—':advPct(ch,1)}</td></tr>`; }).join('')}</table>`;
+  return h;
+}
+function finMultiLine(title, P, series){
+  const ok=series.filter(s=>s.v&&s.v.some(fnOk)); if(!ok.length) return '';
+  const cols=['var(--accent2)','#22c55e','#f59e0b','#ef4444','#06b6d4'];
+  return `<div><div style="font-size:12.5px;font-weight:700;margin-bottom:4px">${title}</div>${advLineSvg(ok.map((s,i)=>({v:s.v,color:cols[i],w:2})),{h:170,dates:P})}<div class="adv-legend">${ok.map((s,i)=>`<span style="color:${cols[i]}">━ ${advEsc(s.n)}</span>`).join('')}</div></div>`;
+}
+function finSecCharts(code,fr,R){
+  const P=fr.periods, r=R.r;
+  return `<div class="adv-grid4" style="grid-template-columns:repeat(auto-fill,minmax(320px,1fr))">
+  ${advBars('রাজস্ব',P,r['Revenue'])}${advBars('নিট মুনাফা',P,r['Net Profit'])}${advBars('EPS (টাকা)',P,r['EPS'])}${advBars('শেয়ারপ্রতি লভ্যাংশ (DPS)',P,r['DPS'])}
+  ${finMultiLine('নগদ প্রবাহ বনাম মুনাফা',P,[{n:'Operating CF',v:r['Operating Cash Flow']},{n:'Free CF',v:r['Free Cash Flow']},{n:'Net Profit',v:r['Net Profit']}])}
+  ${finMultiLine('মার্জিন ট্রেন্ড %',P,[{n:'Gross',v:r['Gross Margin %']},{n:'Operating',v:r['Operating Margin %']},{n:'Net',v:r['Net Margin %']}])}
+  ${finMultiLine('ROE / ROIC %',P,[{n:'ROE',v:r['ROE %']},{n:'ROIC',v:r['ROIC %']}])}
+  ${finMultiLine('আর্থিক স্বাস্থ্য',P,[{n:'Debt/Equity',v:r['Debt/Equity']},{n:'Current Ratio',v:r['Current Ratio']}])}
+  ${finMultiLine('ওয়ার্কিং ক্যাপিটাল (দিন)',P,[{n:'Receivable',v:r['Receivable Days']},{n:'Inventory',v:r['Inventory Days']}])}</div>`;
+}
+function finSecRatios(code,fr,R){
+  const P=fr.periods;
+  return `<div class="table-wrap" style="overflow:auto"><table class="adv-table"><thead><tr><th>রেশিও</th>${P.map(p=>`<th>${p}</th>`).join('')}</tr></thead><tbody>${Object.entries(R.r).filter(([,a])=>a.some(fnOk)).map(([k,a])=>`<tr><td style="white-space:nowrap;font-size:11.5px">${advEsc(k)}</td>${a.map(v=>`<td>${finFmtR(k,v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function finSecScores(code,fr,R){
+  const pk=Object.keys(R.pio), tests=pk.length?Object.keys(R.pio[pk[0]].tests):[];
+  return `<div style="font-weight:700">Piotroski F-Score (০–৯) — ৮–৯ শক্তিশালী, ০–২ দুর্বল</div>
+  ${pk.length?`<div class="table-wrap" style="overflow:auto;margin-top:6px"><table class="adv-table"><thead><tr><th>টেস্ট</th>${pk.map(p=>`<th>${p}</th>`).join('')}</tr></thead><tbody>
+  ${tests.map(t=>`<tr><td style="font-size:11.5px;white-space:nowrap">${advEsc(t)}</td>${pk.map(p=>{const v=R.pio[p].tests[t]; return `<td>${v==null?'—':v?'✅':'❌'}</td>`;}).join('')}</tr>`).join('')}
+  <tr><td><b>স্কোর</b></td>${pk.map(p=>`<td><b>${R.pio[p].score}/${R.pio[p].tested}</b></td>`).join('')}</tr></tbody></table></div>`:'<div class="adv-sub">অন্তত ২টি পিরিয়ড লাগবে।</div>'}
+  <div style="font-weight:700;margin-top:14px">Altman Z''-Score — &gt;5.85 নিরাপদ, 4.35–5.85 ধূসর, &lt;4.35 বিপদ</div>
+  <div class="adv-chips" style="margin-top:6px">${Object.entries(R.alt).map(([p,d])=>`<span class="adv-chip" style="background:${d.z>5.85?'var(--green-bg)':d.z>4.35?'rgba(245,158,11,.15)':'var(--red-bg)'};color:var(--text)">${p}: ${d.z} · ${advEsc(d.zone)}</span>`).join('')||'<span class="adv-sub">মোট সম্পদ, দায়, চলতি সম্পদ/দায়, পরিচালন মুনাফা লাগবে।</span>'}</div>
+  <div style="font-weight:700;margin-top:14px">Beneish M-Score — &gt; −1.78 হলে হিসাব কারসাজির সম্ভাবনা</div>
+  <div class="adv-chips" style="margin-top:6px">${Object.entries(R.ben).map(([p,d])=>`<span class="adv-chip" style="background:${d.flag?'var(--red-bg)':'var(--green-bg)'};color:var(--text)">${p}: ${d.m} ${d.flag?'⚠️':'✅'}</span>`).join('')||'<span class="adv-sub">প্রাপ্য, SG&A, স্থায়ী সম্পদ, অবচয়সহ বিস্তারিত ফিল্ড লাগবে।</span>'}</div>
+  <div class="adv-sub" style="margin-top:8px">কিছু টেস্ট '—' হলে সংশ্লিষ্ট ফিল্ড (যেমন current assets, receivables, SG&A) টেবিলে যোগ করুন।</div>`;
+}
+function finSecCommon(code,fr,R){
+  const cs=finCommonSize(R.f), P=fr.periods;
+  return `<div class="table-wrap" style="overflow:auto"><table class="adv-table"><thead><tr><th>আইটেম</th>${P.map(p=>`<th>${p}</th>`).join('')}</tr></thead><tbody>${Object.entries(cs).filter(([,a])=>a.some(fnOk)).map(([k,a])=>`<tr><td style="font-size:11.5px">${advEsc(k)}</td>${a.map(v=>`<td>${v==null?'—':advN(v,1)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function finSecWhatIf(code,fr,R,s){
+  const w=FINV.whatif=FINV.whatif||{g:R.inputs.growth_pct!=null?Math.round(fnClip(R.inputs.growth_pct,-10,25)*2)/2:5, coe:s.coe, tg:s.tg, mos:s.mos};
+  const fv=fvFairValue(Object.assign({},R.inputs,{growth_pct:w.g}),{coe:w.coe,rf:s.rf,tg:w.tg,mos:w.mos}), vd=fvVerdict(R.price,fv);
+  const sl=(k,l,min,max,step)=>`<label class="adv-sub" style="display:block">${l}: <b>${w[k]}%</b><input type="range" min="${min}" max="${max}" step="${step}" value="${w[k]}" style="width:100%" oninput="this.previousElementSibling.textContent=this.value+'%'" onchange="FINV.whatif.${k}=+this.value;advDraw()"></label>`;
+  const vals=Object.entries(fv.models||{}).filter(([,v])=>v), mx=Math.max(...vals.map(([,v])=>v),R.price||0,1);
+  return `<div class="adv-grid4">${sl('g','প্রবৃদ্ধি অনুমান',-10,25,0.5)}${sl('coe','কস্ট অব ইকুইটি',8,25,0.5)}${sl('tg','টার্মিনাল প্রবৃদ্ধি',0,8,0.5)}${sl('mos','মার্জিন অব সেফটি',10,50,5)}</div>
+  <div style="display:flex;gap:12px;align-items:baseline;margin:12px 0"><div style="font-size:24px;font-weight:800">৳${advN(fv.fair_value)}</div>${vd.stars?advStars(vd.stars):''}<span class="pnl ${advCls(vd.upside_pct)}">${advPct(vd.upside_pct,1)}</span><span class="adv-sub">${advEsc(vd.label)}</span></div>
+  ${vals.map(([k,v])=>`<div style="display:flex;align-items:center;gap:8px;margin:4px 0;font-size:12px"><span style="width:150px">${advEsc(k)}</span><div style="flex:1;background:var(--surface2);border-radius:4px;height:14px;position:relative"><div style="width:${v/mx*100}%;height:100%;background:var(--accent2);border-radius:4px"></div>${R.price?`<div style="position:absolute;left:${R.price/mx*100}%;top:-3px;bottom:-3px;width:2px;background:var(--red)"></div>`:''}</div><span style="width:60px;text-align:right">${advN(v)}</span></div>`).join('')}
+  <div class="adv-sub">লাল দাগ = বর্তমান দাম ${advN(R.price)}</div>${fv.zones?advZoneBar(fv.zones,R.price):''}`;
+}
+function finSecExport(code,fr,R){
+  return `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="mini-btn" onclick="finExportXlsx()">⬇️ সম্পূর্ণ বিশ্লেষণ (Excel)</button><button class="mini-btn" onclick="finPrintReport()">🖨️ রিপোর্ট প্রিন্ট / PDF</button><button class="mini-btn" onclick="finExportCsv()">⬇️ কাঁচা ডেটা (CSV)</button></div>
+  <div class="adv-sub" style="margin-top:8px">Excel-এ থাকবে: Raw ডেটা, রেশিও, CAGR, কমন-সাইজ। প্রিন্ট থেকে "Save as PDF" দিয়ে রিপোর্ট রাখতে পারবেন।</div>`;
+}
+function finPriceFor(code){ return advPrice(code) || ((finStore()[code]||{}).px) || null; }
+function finSetPx(v){ const st=finStore(); st[FINV.code]=st[FINV.code]||{}; const n=finToNum(v); if(n>0) st[FINV.code].px=n; else delete st[FINV.code].px; save(); advDraw(); }
+function finCurrent(){ const fr=finFrame(FINV.code,FINV.type); const lt=advLT(FINV.code), c=ADV.companies&&ADV.companies[FINV.code]; const sector=(lt&&lt.sector)||(c&&c.p&&c.p.sector);
+  return {fr, R:finReport(FINV.code,fr,finSettings(),finPriceFor(FINV.code),sector&&ADV.data&&ADV.data.sector_pe?ADV.data.sector_pe[sector]:null,c&&c.p?{category:c.p.category,sponsor:c.p.sponsor}:null)}; }
+function finExportCsv(){ const {fr}=finCurrent(); const rows=[['field',...fr.periods],...FIN_KEYS.map(k=>[k,...fr.periods.map(p=>{const v=(fr.data[p]||{})[k]; return v==null?'':v;})])];
+  finDownload(new Blob(['﻿'+rows.map(r=>r.join(',')).join('\n')],{type:'text/csv'}),`${FINV.code}_${FINV.type}_financials.csv`); }
+async function finExportXlsx(){
+  try{ const X=await finNeedXlsx(); const {fr,R}=finCurrent(); const P=fr.periods, wb=X.utils.book_new();
+    const sheet=(rows,name)=>X.utils.book_append_sheet(wb,X.utils.aoa_to_sheet(rows),name);
+    sheet([['field',...P],...FIN_KEYS.map(k=>[FIN_LABEL[k],...P.map(p=>(fr.data[p]||{})[k]??'')])],'Raw');
+    sheet([['Ratio',...P],...Object.entries(R.r).map(([k,a])=>[k,...a.map(v=>v==null?'':Math.round(v*100)/100)])],'Ratios');
+    sheet([['CAGR %',...R.cg.windows],...R.cg.rows.map(r=>[r.label,...R.cg.windows.map(w=>r[w]??'')])],'CAGR');
+    sheet([['Item',...P],...Object.entries(finCommonSize(R.f)).map(([k,a])=>[k,...a.map(v=>v==null?'':Math.round(v*10)/10)])],'Common size');
+    sheet([['Model','Value'],...Object.entries(R.fv.models||{}).map(([k,v])=>[k,v??'']),['Fair value',R.fv.fair_value??''],['Recommendation',R.rec.replace(/<[^>]+>/g,'')]],'Valuation');
+    X.writeFile(wb,`${FINV.code}_analysis.xlsx`);
+  }catch(e){ toast(e.message,'error'); }
+}
+function finPrintReport(){
+  const {fr,R}=finCurrent(); const w=window.open('','_blank'); if(!w) return toast('পপ-আপ ব্লক হয়েছে','error');
+  const body=finSecReport(FINV.code,fr,R,finSettings(),null)+'<h3>বছরভিত্তিক তুলনা</h3>'+finSecYoY(FINV.code,fr,R);
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${FINV.code} advisor report</title><style>body{font-family:-apple-system,'Segoe UI',sans-serif;padding:24px;color:#111;font-size:13px;line-height:1.6}table{border-collapse:collapse;width:100%;margin:6px 0}td,th{border:1px solid #ddd;padding:4px 6px;font-size:11px;text-align:right}td:first-child,th:first-child{text-align:left}.fin-h{font-weight:700;font-size:15px;margin:16px 0 6px;border-bottom:2px solid #6366f1}.adv-sub{color:#555;font-size:11.5px}.adv-setup{background:#f3f4f6;padding:8px;border-radius:6px}select,button{display:none}.table-wrap{overflow:visible}</style></head><body>${body}</body></html>`);
+  w.document.close(); setTimeout(()=>w.print(),400);
 }
