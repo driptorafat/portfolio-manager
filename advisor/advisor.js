@@ -208,6 +208,26 @@ function advHoldingRows(){
   const rank={reduce:0,add:1,hold:2};
   return out.sort((a,b)=>rank[a.action]-rank[b.action]);
 }
+function advSymName(sym){
+  const c=ADV.companies&&ADV.companies[sym], lt=advLT(sym), st=(ADV.stocks||{})[sym];
+  return (c&&c.p&&c.p.name)||(lt&&lt.name)||(st&&st.name)||(typeof getSymbolName==='function'?getSymbolName(sym):'')||'';
+}
+function advHoldingCards(rows){
+  const n={reduce:0,add:0,hold:0}; rows.forEach(r=>n[r.action]++);
+  return `<div class="adv-note">মোট ${rows.length}টি পজিশন — <b style="color:var(--red)">${n.reduce}টি কমান</b> · <b style="color:var(--green)">${n.add}টি আরও কিনুন</b> · ${n.hold}টি ধরে রাখুন। শেয়ারের নামে চাপ দিলে পূর্ণ বিশ্লেষণ দেখাবে।</div>
+  ${rows.map(h=>`<div class="chart-card adv-card adv-hcard adv-h-${h.action}">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
+      <div style="min-width:0"><a class="adv-link" style="font-size:16px" onclick="advOpen('${h.sym}')">${h.sym}</a>
+        <div style="font-size:12px;color:var(--text);opacity:.85">${advEsc(advSymName(h.sym))}</div>
+        <div class="adv-sub">${h.purpose==='trading'?'⚡ ট্রেডিং':'📈 ইনভেস্টিং'} · ${advN(h.qty,0)}টি শেয়ার</div></div>
+      <div style="text-align:right;flex-shrink:0">${advActionBadge(h.action)}<div class="pnl ${advCls(h.pnl)}" style="font-size:15px;font-weight:700;margin-top:4px">${advPct(h.pnl)}</div></div>
+    </div>
+    <div class="adv-hgrid"><div><span>গড় দাম</span>${advN(h.avg)}</div><div><span>বর্তমান</span>${advN(h.cp)}</div><div><span>ফেয়ার ভ্যালু</span>${advN(h.fv)}</div>
+      <div><span>কিনুন এর নিচে</span>${h.z?advN(h.z.buy_below):'—'}</div><div><span>রেটিং</span>${h.stars?advStars(h.stars):'—'}</div><div><span>RSI</span>${h.st?advN(h.st.rsi,0):'—'}</div></div>
+    ${h.st&&h.st.tech_label?`<div class="adv-sub" style="margin-top:6px">ট্রেন্ড: ${advEsc((h.st.tech_label||'').split(' / ')[1]||h.st.tech_label)}</div>`:''}
+    ${h.reasons.length?`<div style="font-size:12.5px;margin-top:6px;line-height:1.55">${h.reasons.map(r=>'• '+advEsc(r)).join('<br>')}</div>`:''}
+  </div>`).join('')}`;
+}
 function advActionBadge(a){
   return {reduce:'<span class="badge badge-sell">কমান / বিক্রি</span>', add:'<span class="badge badge-buy">আরও কিনুন</span>', hold:'<span class="badge badge-closed">ধরে রাখুন</span>'}[a]||'';
 }
@@ -215,9 +235,10 @@ function advViewHoldings(){
   if(!ADV.companies) advLoadCompanies();
   const rows=advHoldingRows();
   if(!rows.length) return '<div class="adv-empty" style="padding:30px">আপনার পোর্টফোলিওতে এখন কোনো শেয়ার নেই। Add Trade দিয়ে লেনদেন যোগ করলে এখানে প্রতিটা শেয়ারের পরামর্শ দেখাবে।</div>';
+  if(window.innerWidth<760) return advHoldingCards(rows);
   return `<div class="adv-note">প্রতিটা শেয়ারের ফেয়ার ভ্যালু, ট্রেন্ড ও ঝুঁকির নিয়ম মিলিয়ে পরামর্শ। ট্রেডিং পজিশনে কঠোর স্টপ-লস, ইনভেস্টিং পজিশনে ফেয়ার ভ্যালু মুখ্য।</div>
   <div class="table-wrap"><table class="adv-table"><thead><tr><th>শেয়ার</th><th>পরামর্শ</th><th>পরিমাণ</th><th>গড় দাম</th><th>বর্তমান</th><th>লাভ/ক্ষতি</th><th>ফেয়ার ভ্যালু</th><th>রেটিং</th><th>ট্রেন্ড</th><th>কারণ</th></tr></thead><tbody>
-  ${rows.map(h=>`<tr><td><a class="adv-link" onclick="advOpen('${h.sym}')">${h.sym}</a><div class="adv-sub">${h.purpose==='trading'?'⚡ ট্রেডিং':'📈 ইনভেস্টিং'}</div></td>
+  ${rows.map(h=>`<tr><td><a class="adv-link" onclick="advOpen('${h.sym}')">${h.sym}</a>${advSymName(h.sym)?`<div style="font-size:11.5px;max-width:170px">${advEsc(advSymName(h.sym))}</div>`:''}<div class="adv-sub">${h.purpose==='trading'?'⚡ ট্রেডিং':'📈 ইনভেস্টিং'}</div></td>
     <td>${advActionBadge(h.action)}</td><td>${advN(h.qty,0)}</td><td>${advN(h.avg)}</td><td>${advN(h.cp)}</td><td class="pnl ${advCls(h.pnl)}">${advPct(h.pnl)}</td>
     <td>${advN(h.fv)}${h.z?`<div class="adv-sub">কিনুন &lt;${advN(h.z.buy_below)}</div>`:''}</td><td>${h.stars?advStars(h.stars):'—'}</td>
     <td style="font-size:11px">${h.st?advEsc((h.st.tech_label||'').split(' / ')[1]||h.st.tech_label||'')+`<div class="adv-sub">RSI ${advN(h.st.rsi,0)}</div>`:'—'}</td>
@@ -455,6 +476,11 @@ function advInjectCss(){
   .fin-edit td,.fin-edit th{padding:3px 5px}
   .fin-h{font-weight:700;font-size:15px;margin:16px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--border)}
   .cmp-table td:first-child,.cmp-table th:first-child{position:sticky;left:0;background:var(--surface);z-index:1;max-width:120px;white-space:normal!important}
+  .adv-hcard{padding:14px!important;margin-bottom:10px!important;border-left:4px solid var(--border)}
+  .adv-h-reduce{border-left-color:var(--red)} .adv-h-add{border-left-color:var(--green)}
+  .adv-hgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 10px;margin-top:10px;font-size:13px;font-weight:600}
+  .adv-hgrid>div{white-space:nowrap;overflow:hidden}
+  .adv-hgrid span{display:block;font-size:10.5px;font-weight:400;color:var(--muted)}
   .adv-disc{font-size:11px;color:var(--muted);margin:18px 0 8px;text-align:center}
   @media(max-width:760px){.adv-grid2{grid-template-columns:1fr}.adv-input{min-width:0;width:100%}}`;
   document.head.appendChild(s);
