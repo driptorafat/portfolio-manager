@@ -618,6 +618,7 @@ tbody td{padding:11px 14px;vertical-align:middle}
     <button class="nav-tab" onclick="switchTab('holdings')">📊 Holdings</button>
     <button class="nav-tab" onclick="switchTab('income')">💰 Income</button>
     <button class="nav-tab" onclick="switchTab('watchlist')">👁 Watchlist</button>
+    <button class="nav-tab" onclick="switchTab('advisor')">🧭 Advisor</button>
     <button class="nav-tab" onclick="switchTab('history')">History</button>
     <button class="nav-tab" onclick="switchTab('reports')">📄 Reports</button>
   </div>
@@ -986,6 +987,9 @@ tbody td{padding:11px 14px;vertical-align:middle}
     </details>
   </div>
 
+  <!-- ══ ADVISOR (DSE Advisor: signals, fair value, holding advice — advisor/advisor.js) ══ -->
+  <div id="page-advisor" class="page"><div id="adv-root"></div></div>
+
   <!-- ══ REPORTS ══ -->
   <div id="page-reports" class="page">
     <div class="report-cfg">
@@ -1085,6 +1089,10 @@ tbody td{padding:11px 14px;vertical-align:middle}
   <button class="mobile-tab" onclick="switchTab('watchlist')">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
     Watch
+  </button>
+  <button class="mobile-tab" onclick="switchTab('advisor')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+    Advisor
   </button>
   <button class="mobile-tab" onclick="switchTab('history')">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="12 8 12 12 14 14"/><path d="M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5"/></svg>
@@ -1734,6 +1742,7 @@ tbody td{padding:11px 14px;vertical-align:middle}
 
 <div class="toast" id="toast"></div>
 
+<script src="advisor/advisor.js?v=2026-12-09.1"></script>
 <script>
 // ─── DATA SOURCES ─────────────────────────────────────────────────────────────
 // DSE moved from dsebd.org → dse.com.bd (a JSON API). The old site lives on at
@@ -2526,7 +2535,7 @@ let state = { transactions:[], currentPrices:{}, sectorMap:{}, lastSync:null, wa
 function commissionRate(){ return state.commissionOn===false?0:((+state.commissionRate||0)/100); }
 
 // Bump this on every deploy — the auto-updater compares it against the live file.
-const APP_VERSION='2026-11-14.2';
+const APP_VERSION='2026-12-09.1';
 
 // Manual escape hatch (data menu): unregister SWs, clear caches, hard reload fresh.
 function hardRefresh(){
@@ -2576,7 +2585,7 @@ function switchTab(tab) {
   currentTab=tab;
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
   document.getElementById('page-'+tab).classList.add('active');
-  const tabs=['dashboard','holdings','income','watchlist','history','reports'];
+  const tabs=['dashboard','holdings','income','watchlist','advisor','history','reports'];
   document.querySelectorAll('.nav-tab').forEach((t,i)=>t.classList.toggle('active',tabs[i]===tab));
   document.querySelectorAll('.mobile-tab').forEach((t,i)=>t.classList.toggle('active',tabs[i]===tab));
   render();
@@ -3284,6 +3293,7 @@ function render(){
   if(currentTab==='income')     renderIncome();
   if(currentTab==='history')    renderHistory();
   if(currentTab==='watchlist')  renderWatchlist();
+  if(currentTab==='advisor')    renderAdvisor();
   if(currentTab==='reports'&&reportType!=='pnl'){
     const out=document.getElementById('rpt-output'); if(out&&!out.innerHTML.trim()) generateReport();
   }

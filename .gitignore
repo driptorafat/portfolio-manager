@@ -3,3 +3,7 @@ serve.py
 .DS_Store
 Portfolio Manager.rtf
 *.rtf
+advisor/_testdata/
+advisor/engine/data/
+advisor/engine/out/
+__pycache__/

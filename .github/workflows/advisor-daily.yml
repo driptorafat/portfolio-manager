@@ -1,0 +1,58 @@
+# DSE Advisor engine — runs on GitHub's free servers after DSE closes (Sun–Thu).
+# Downloads market data, runs all strategies/valuations, and publishes the results to the
+# `advisor-data` branch (advisor.json, stocks.json) which the 🧭 Advisor tab reads.
+# Only public market data is stored there — never your portfolio.
+name: DSE Advisor daily scan
+on:
+  schedule:
+    - cron: "45 9 * * 0-4"    # 15:45 Bangladesh time, Sun–Thu (GitHub may start it a little late)
+    - cron: "30 12 * * 0-4"   # 18:30 — second chance if DSE data was late
+  workflow_dispatch: {}
+permissions:
+  contents: write
+concurrency:
+  group: advisor-daily
+  cancel-in-progress: false
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: advisor/engine
+    env:
+      DATA_DIR: ${{ github.workspace }}/advisor/engine/data
+      TZ: Asia/Dhaka
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: advisor/engine/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Restore database from advisor-data branch
+        run: |
+          mkdir -p "$DATA_DIR"
+          if git fetch --depth=1 origin advisor-data 2>/dev/null; then
+            git show FETCH_HEAD:db.sqlite.gz | gunzip > "$DATA_DIR/dse_advisor.sqlite"
+            ls -la "$DATA_DIR"
+          else
+            echo "no advisor-data branch yet — full download"
+          fi
+      - name: Update data and scan
+        run: python scripts/daily_job.py
+      - name: Export JSON
+        run: python scripts/export_json.py out
+      - name: Publish to advisor-data branch
+        run: |
+          python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); [c.execute('DELETE FROM '+t) for t in ('financials','portfolio','alerts','settings')]; c.commit(); c.execute('VACUUM'); c.close()" "$DATA_DIR/dse_advisor.sqlite"
+          mkdir -p /tmp/pub && cd /tmp/pub
+          cp "$GITHUB_WORKSPACE/advisor/engine/out/"*.json .
+          gzip -9 -c "$DATA_DIR/dse_advisor.sqlite" > db.sqlite.gz
+          python3 -c "import json,datetime;json.dump({'updated':datetime.datetime.now().isoformat(timespec='seconds'),'run':'${{ github.run_id }}'},open('meta.json','w'))"
+          git init -q -b advisor-data
+          git config user.name "dse-advisor-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -qm "Advisor data $(date +%F)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" advisor-data
