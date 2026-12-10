@@ -37,11 +37,11 @@ function advQty(entry, stop){
   q=Math.min(q, Math.floor(p.capital*p.maxPos/100/entry));
   return Math.max(q,0);
 }
-function advPrice(sym){ const s=ADV.stocks&&ADV.stocks[sym]; return (state.currentPrices&&state.currentPrices[sym]) || (s&&s.close) || null; }
+function advPrice(sym){ const s=ADV.stocks&&ADV.stocks[sym], l=ADV.live&&ADV.live[sym]; return (l&&l.price) || (state.currentPrices&&state.currentPrices[sym]) || (s&&s.close) || null; }
 function advLT(sym){ return ADV.data ? (ADV.data.longterm||[]).find(r=>r.code===sym) : null; }
 
 async function advFetch(file){
-  const bust=Math.floor(Date.now()/600000);  // new copy every 10 minutes
+  const bust=ADV.bust||Math.floor(Date.now()/600000);  // new copy every 10 minutes (or right after an on-demand run)
   const r=await fetch(advBase()+file+'?v='+bust, {cache:'no-cache'});
   if(!r.ok) throw new Error(file+': HTTP '+r.status);
   return r.json();
@@ -86,7 +86,9 @@ function advDraw(){
   else if(ADV.err) status=`<div class="adv-note adv-bad">⚠️ বিশ্লেষণের ডেটা আনা যায়নি (${advEsc(ADV.err)})। ইন্টারনেট দেখে <button class="mini-btn" onclick="advLoad(true)">আবার চেষ্টা</button> চাপুন। প্রথমবার হলে GitHub-এ দৈনিক স্ক্যান এখনো একবারও চলেনি।</div>`;
   const head=ADV.data?`<div class="adv-head"><div><b>DSE Advisor</b> · মার্কেট ডেটা <b>${advEsc(ADV.data.date)}</b>
      <span style="color:var(--muted)">· হালনাগাদ ${ADV.meta&&ADV.meta.updated?advEsc(ADV.meta.updated.replace('T',' ').slice(0,16)):''}</span></div>
-     <div style="display:flex;gap:6px"><button class="mini-btn" onclick="advOpenPrefs()">⚙️ মূলধন ও ঝুঁকি</button><button class="mini-btn" onclick="advLoad(true)">🔄</button></div></div>`:'';
+     ${ADV.liveAt?`<span style="color:var(--green)"> · ⚡ লাইভ দাম ${advEsc(ADV.liveAt.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}))}</span>`:''}</div>
+     <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="mini-btn" onclick="advLivePrices()" ${ADV.liveBusy?'disabled':''}>${ADV.liveBusy?'⏳':'⚡'} লাইভ দাম</button><button class="mini-btn" onclick="advRunEngine()" ${ADV.engine&&ADV.engine.state==='running'?'disabled':''}>🔄 পূর্ণ আপডেট</button><button class="mini-btn" onclick="advOpenUpdate()" title="আপডেটের সেটিং">⚙️⚡</button><button class="mini-btn" onclick="advOpenPrefs()">⚙️ মূলধন ও ঝুঁকি</button></div></div>
+     ${ADV.engine?`<div class="adv-note ${ADV.engine.state==='error'?'adv-bad':''}">${advEsc(ADV.engine.msg)}${ADV.engine.url?` · <a href="${ADV.engine.url}" target="_blank" rel="noopener" style="color:var(--accent2)">GitHub এ দেখুন</a>`:''}${ADV.engine.state==='error'?` <button class="mini-btn" onclick="ADV.engine=null;advDraw()">✕</button>`:''}</div>`:''}`:'';
   let body='';
   if(ADV.data){
     try{
@@ -264,7 +266,7 @@ function advViewStock(){
   let h=`<div class="chart-card adv-card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
     <div><div style="font-size:20px;font-weight:800">${advEsc(sym)} <span style="font-size:13px;font-weight:500;color:var(--muted)">${advEsc(p.name||'')}</span></div>
     <div class="adv-sub">${advEsc(p.sector||'')} · ক্যাটাগরি ${advEsc(p.category||'—')} · বছর শেষ ${advEsc(p.year_end||'—')}${p.website?' · '+advEsc(p.website):''}</div></div>
-    <div style="text-align:right"><div style="font-size:22px;font-weight:800">৳${advN(cp)}</div>${st?`<div class="pnl ${advCls(st.chg)}" style="font-size:12px">${advPct(st.chg,2)} আজ</div>`:''}</div></div>
+    <div style="text-align:right"><div style="font-size:22px;font-weight:800">৳${advN(cp)}</div>${(ADV.live&&ADV.live[sym]&&ADV.live[sym].chg!=null)?`<div class="pnl ${advCls(ADV.live[sym].chg)}" style="font-size:12px">${advPct(ADV.live[sym].chg,2)} আজ · ⚡ লাইভ</div>`:st?`<div class="pnl ${advCls(st.chg)}" style="font-size:12px">${advPct(st.chg,2)} আজ</div>`:''}</div></div>
     <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap"><button class="mini-btn" onclick="advWatch('${sym}',${(z&&z.buy_below)||(tr&&tr.best.entry)||0},${advEsc(JSON.stringify(fv?'ফেয়ার ভ্যালু '+fv.fair_value+', কিনুন '+(z&&z.buy_below)+' এর নিচে':'DSE Advisor'))})">+ Watchlist</button>
     <button class="mini-btn" onclick="advTrade('${sym}',${tr?advQty(tr.best.entry,tr.best.stop):0},${cp||0},'${tr?'trading':'investing'}','')">+ Add Trade</button>
     <button class="mini-btn" onclick="cmpAdd('${sym}',true)">⚖️ তুলনায় যোগ</button></div></div>`;
@@ -856,4 +858,103 @@ function advViewCompare(){
   const snows=ms.filter(m=>m.snowObj);
   if(snows.length>=2) h+=`<div class="chart-card adv-card"><div class="chart-card-title"><span>❄️ স্নোফ্লেক পাশাপাশি</span></div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px">${snows.map(m=>`<div><div style="text-align:center;font-weight:700">${advEsc(m.code)}</div>${advSnowflake(m.snowObj)}</div>`).join('')}</div></div>`;
   return h;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ⚡ On-demand updates
+//  • Live prices: straight from dse.com.bd (via the app's proxy) — instant, no setup.
+//  • Full re-analysis: starts the GitHub Actions engine (needs a GitHub token that is
+//    kept ONLY in this browser's localStorage, never in the cloud copy), then reloads.
+// ═══════════════════════════════════════════════════════════════════════════
+const ADV_GH = {repo:'driptorafat/portfolio-manager', wf:'advisor-daily.yml'};
+function advGhToken(){ return localStorage.getItem('pm_adv_gh')||''; }
+async function advLivePrices(quiet){
+  if(ADV.liveBusy) return; ADV.liveBusy=true; advDraw();
+  try{
+    const txt=await fetchViaProxy(DSE_API,15000,'text',t=>t.includes('"rows"')&&t.includes('"code"'));
+    const m=txt.match(/\{[\s\S]*"rows"[\s\S]*\}/); const data=JSON.parse(m?m[0]:txt);
+    const rows=(data&&data.rows)||[]; if(rows.length<50) throw new Error('DSE থেকে পর্যাপ্ত ডেটা আসেনি');
+    ADV.live=ADV.live||{}; let n=0;
+    rows.forEach(r=>{ const c=String(r.code||'').toUpperCase(), p=+r.price; if(c&&p>0){ ADV.live[c]={price:p, chg:r.changePct!=null?+r.changePct:null}; n++; } });
+    ADV.liveAt=new Date();
+    // also refresh the portfolio's own prices, exactly like "Sync Latest Price"
+    if(typeof applyQuotes==='function'){ applyQuotes(rows); state.lastSync=new Date().toISOString(); save(); }
+    if(!quiet) toast(`⚡ ${n}টি শেয়ারের লাইভ দাম আনা হলো (${ADV.liveAt.toLocaleTimeString()})`,'success');
+  }catch(e){ toast('লাইভ দাম আনা যায়নি: '+(e.message||e),'error'); }
+  ADV.liveBusy=false; advDraw();
+}
+async function advGh(path, opt={}){
+  const t=advGhToken(), h={'Accept':'application/vnd.github+json'}; if(t) h.Authorization='Bearer '+t;
+  const r=await fetch('https://api.github.com/repos/'+ADV_GH.repo+path, Object.assign({headers:Object.assign(h,{'Content-Type':'application/json'})},opt));
+  if(r.status===401||r.status===403) throw new Error('GitHub টোকেন কাজ করছে না (মেয়াদ শেষ বা অনুমতি নেই) — ⚡ আপডেট থেকে নতুন টোকেন দিন');
+  if(r.status===404) throw new Error('GitHub রিপো/ওয়ার্কফ্লো পাওয়া যায়নি — টোকেনে portfolio-manager রিপো বাছাই করা আছে কিনা দেখুন');
+  if(!r.ok) throw new Error('GitHub: HTTP '+r.status);
+  return r.status===204?null:r.json();
+}
+async function advRunEngine(){
+  if(!advGhToken()) return advOpenUpdate();
+  if(ADV.engine&&ADV.engine.state==='running') return toast('আপডেট আগেই চলছে…','info');
+  ADV.engine={state:'running', msg:'আপডেট শুরু হচ্ছে…', start:Date.now()}; advDraw();
+  try{
+    // a run already in progress (e.g. the scheduled one)? just follow it
+    const cur=await advGh(`/actions/workflows/${ADV_GH.wf}/runs?per_page=3`);
+    let run=(cur.workflow_runs||[]).find(r=>r.status!=='completed');
+    if(!run){
+      const t0=new Date(Date.now()-60000).toISOString();
+      await advGh(`/actions/workflows/${ADV_GH.wf}/dispatches`,{method:'POST', body:JSON.stringify({ref:'main'})});
+      for(let i=0;i<20&&!run;i++){ await new Promise(r=>setTimeout(r,3000));
+        const d=await advGh(`/actions/workflows/${ADV_GH.wf}/runs?event=workflow_dispatch&per_page=3`);
+        run=(d.workflow_runs||[]).find(r=>r.created_at>=t0); }
+      if(!run) throw new Error('GitHub এ রান শুরু হয়নি — একটু পরে আবার চেষ্টা করুন');
+    }
+    ADV.engine.url=run.html_url;
+    while(true){
+      const sec=Math.round((Date.now()-ADV.engine.start)/1000);
+      ADV.engine.msg=`⏳ GitHub এ বিশ্লেষণ চলছে… ${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')} (সাধারণত ২–৪ মিনিট) — অন্য ট্যাবে যেতে পারেন`; advDraw();
+      await new Promise(r=>setTimeout(r,10000));
+      run=await advGh(`/actions/runs/${run.id}`);
+      if(run.status==='completed') break;
+      if(Date.now()-ADV.engine.start>40*60000) throw new Error('অনেক সময় লাগছে — GitHub Actions পেজে দেখুন');
+    }
+    if(run.conclusion!=='success') throw new Error('বিশ্লেষণ ব্যর্থ হয়েছে ('+run.conclusion+') — সম্ভবত DSE সাইট সাড়া দেয়নি; কিছুক্ষণ পর আবার চেষ্টা করুন');
+    ADV.engine={state:'done', msg:'✅ নতুন বিশ্লেষণ পাওয়া গেছে — লোড হচ্ছে…'}; advDraw();
+    await new Promise(r=>setTimeout(r,5000));   // let the data branch settle
+    ADV.bust=Date.now(); await advLoad(true); ADV.live=null;
+    ADV.engine=null; toast('✅ মার্কেট ডেটা ও সব সিগন্যাল হালনাগাদ হয়েছে','success');
+  }catch(e){ ADV.engine={state:'error', msg:'❌ '+(e.message||e), url:ADV.engine&&ADV.engine.url}; }
+  advDraw();
+}
+function advOpenUpdate(){
+  let m=document.getElementById('adv-upd-modal'); if(m) m.remove();
+  m=document.createElement('div'); m.id='adv-upd-modal'; m.className='modal-overlay open';
+  m.onclick=e=>{ if(e.target===m) m.remove(); };
+  const has=!!advGhToken();
+  m.innerHTML=`<div class="modal" style="max-width:520px"><div class="modal-title">⚡ যখন খুশি মার্কেট আপডেট</div>
+    <div style="font-size:13.5px;line-height:1.6">
+    <div class="adv-setup"><b>⚡ লাইভ দাম</b> — সঙ্গে সঙ্গে, কোনো সেটআপ লাগে না। সব শেয়ারের বর্তমান দাম, আজকের পরিবর্তন, আপনার হোল্ডিংয়ের লাভ/ক্ষতি ও ফেয়ার ভ্যালুর তুলনা হালনাগাদ হয়।
+      <div style="margin-top:6px"><button class="mini-btn" onclick="document.getElementById('adv-upd-modal').remove();advLivePrices()">⚡ এখনই লাইভ দাম আনুন</button></div></div>
+    <div class="adv-setup" style="margin-top:10px"><b>🔄 পূর্ণ বিশ্লেষণ</b> — ২–৪ মিনিট। আজকের দাম দিয়ে সব ইন্ডিকেটর, ট্রেডিং সিগন্যাল, লং-টার্ম তালিকা ও ফেয়ার ভ্যালু নতুন করে হিসাব হয় (মার্কেট চলাকালীনও কাজ করে)।
+      ${has?`<div style="margin-top:6px">✅ এই ডিভাইসে চালু আছে। <button class="mini-btn" onclick="document.getElementById('adv-upd-modal').remove();advRunEngine()">🔄 এখনই চালান</button> <button class="mini-btn" style="color:var(--red)" onclick="localStorage.removeItem('pm_adv_gh');advOpenUpdate();advDraw()">টোকেন মুছুন</button></div>`
+      :`<div style="margin-top:8px">এক বারের সেটআপ (প্রতিটি ডিভাইসে একবার, ২ মিনিট):</div>
+      <ol style="margin:4px 0 0 18px;padding:0">
+        <li><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener" style="color:var(--accent2)">GitHub → নতুন Fine-grained token</a> খুলুন (driptorafat অ্যাকাউন্টে)</li>
+        <li>Token name: <code>advisor-update</code> · Expiration: ১ বছর</li>
+        <li>Repository access → <b>Only select repositories</b> → <b>portfolio-manager</b></li>
+        <li>Permissions → Repository → <b>Actions: Read and write</b> (শুধু এটুকু)</li>
+        <li><b>Generate token</b> চেপে টোকেনটা কপি করে নিচে পেস্ট করুন</li>
+      </ol>
+      <input id="adv-gh-tok" class="adv-input" style="width:100%;min-width:0;margin-top:8px" type="password" autocomplete="off" placeholder="github_pat_…">
+      <div class="adv-sub" style="margin-top:4px">🔒 টোকেন শুধু এই ব্রাউজারে থাকে — ক্লাউডে বা অন্য কোথাও যায় না। এটা দিয়ে শুধু এই বিশ্লেষণ চালানো যায়, আপনার কোড বা অন্য কিছু বদলানো যায় না।</div>
+      <div style="margin-top:6px"><button class="btn-primary" style="padding:8px 16px" onclick="advSaveGhToken()">সংরক্ষণ করে চালান</button></div>`}
+    </div>
+    <div class="adv-sub" style="margin-top:10px">এছাড়া প্রতি কার্যদিবসে বিকেল ৩:৪৫ ও সন্ধ্যা ৬:৩০ এ নিজে থেকেই আপডেট হয়।</div></div>
+    <div style="text-align:right;margin-top:12px"><button class="btn-cancel" onclick="document.getElementById('adv-upd-modal').remove()">বন্ধ</button></div></div>`;
+  document.body.appendChild(m);
+}
+async function advSaveGhToken(){
+  const v=(document.getElementById('adv-gh-tok').value||'').trim();
+  if(!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(v)) return toast('টোকেনটা ঠিক মনে হচ্ছে না — github_pat_ দিয়ে শুরু হওয়ার কথা','error');
+  localStorage.setItem('pm_adv_gh',v);
+  try{ await advGh(`/actions/workflows/${ADV_GH.wf}`); }catch(e){ localStorage.removeItem('pm_adv_gh'); return toast(e.message,'error'); }
+  document.getElementById('adv-upd-modal').remove(); toast('✅ টোকেন সংরক্ষিত — বিশ্লেষণ শুরু হচ্ছে','success'); advRunEngine();
 }
