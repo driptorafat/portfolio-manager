@@ -885,7 +885,7 @@ async function advLivePrices(quiet){
 }
 async function advGh(path, opt={}){
   const t=advGhToken(), h={'Accept':'application/vnd.github+json'}; if(t) h.Authorization='Bearer '+t;
-  const r=await fetch('https://api.github.com/repos/'+ADV_GH.repo+path, Object.assign({headers:Object.assign(h,{'Content-Type':'application/json'})},opt));
+  const r=await fetch('https://api.github.com/repos/'+ADV_GH.repo+path, Object.assign({cache:'no-store', headers:Object.assign(h,{'Content-Type':'application/json'})},opt));
   if(r.status===401||r.status===403) throw new Error('GitHub টোকেন কাজ করছে না (মেয়াদ শেষ বা অনুমতি নেই) — ⚡ আপডেট থেকে নতুন টোকেন দিন');
   if(r.status===404) throw new Error('GitHub রিপো/ওয়ার্কফ্লো পাওয়া যায়নি — টোকেনে portfolio-manager রিপো বাছাই করা আছে কিনা দেখুন');
   if(!r.ok) throw new Error('GitHub: HTTP '+r.status);
@@ -897,15 +897,17 @@ async function advRunEngine(){
   ADV.engine={state:'running', msg:'আপডেট শুরু হচ্ছে…', start:Date.now()}; advDraw();
   try{
     // a run already in progress (e.g. the scheduled one)? just follow it
-    const cur=await advGh(`/actions/workflows/${ADV_GH.wf}/runs?per_page=3`);
-    let run=(cur.workflow_runs||[]).find(r=>r.status!=='completed');
+    // cache:'no-store' + a unique query param: GitHub sends max-age=60, so a cached list would hide the new run
+    const runsNow=async()=>((await advGh(`/actions/workflows/${ADV_GH.wf}/runs?per_page=5&_=${Date.now()}`)).workflow_runs||[]);
+    const cur=await runsNow();
+    let run=cur.find(r=>r.status!=='completed');
     if(!run){
-      const t0=new Date(Date.now()-60000).toISOString();
+      const maxId=cur.reduce((m,r)=>Math.max(m,r.id),0);   // compare run ids, not clocks (device time may be off)
       await advGh(`/actions/workflows/${ADV_GH.wf}/dispatches`,{method:'POST', body:JSON.stringify({ref:'main'})});
-      for(let i=0;i<20&&!run;i++){ await new Promise(r=>setTimeout(r,3000));
-        const d=await advGh(`/actions/workflows/${ADV_GH.wf}/runs?event=workflow_dispatch&per_page=3`);
-        run=(d.workflow_runs||[]).find(r=>r.created_at>=t0); }
-      if(!run) throw new Error('GitHub এ রান শুরু হয়নি — একটু পরে আবার চেষ্টা করুন');
+      for(let i=0;i<40&&!run;i++){ await new Promise(r=>setTimeout(r,i<10?3000:5000));
+        ADV.engine.msg='GitHub এ রান খোঁজা হচ্ছে…'; advDraw();
+        run=(await runsNow()).find(r=>r.id>maxId); }
+      if(!run) throw new Error('রানটা খুঁজে পাওয়া যায়নি — GitHub এ হয়তো চলছে; ২–৩ মিনিট পর পাতা রিফ্রেশ করুন');
     }
     ADV.engine.url=run.html_url;
     while(true){
