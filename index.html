@@ -1038,7 +1038,7 @@ tbody td{padding:11px 14px;vertical-align:middle}
     <div class="section-head">
       <div>
         <div class="section-title">🔁 Systematic Investment Plans</div>
-        <div style="font-size:12px;color:var(--muted);margin-top:3px">Track monthly mutual-fund SIPs. Fetch live NAV from IDLC Asset Management to value your units.</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:3px">Track monthly mutual-fund SIPs. Fetch live NAV from IDLC and VIPB Asset Management to value your units.</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn-secondary" id="sip-nav-btn" style="font-size:12px;padding:6px 14px;background:rgba(34,197,94,.12);color:var(--green);border:1px solid rgba(34,197,94,.25);border-radius:8px;cursor:pointer" onclick="fetchSipNav()">🔄 Fetch Live NAV</button>
@@ -1517,6 +1517,14 @@ tbody td{padding:11px 14px;vertical-align:middle}
         <option value="growth">IDLC Growth Fund</option>
         <option value="shariah">IDLC AML Shariah Fund</option>
         <option value="income">IDLC Income Fund</option>
+        <optgroup label="VIPB Asset Management">
+        <option value="vipb_sebl">VIPB SEBL 1st Unit Fund</option>
+        <option value="vipb_nli">VIPB NLI 1st Unit Fund</option>
+        <option value="vipb_aiuf">VIPB Accelerated Income Unit Fund</option>
+        <option value="vipb_growth">VIPB Growth Fund</option>
+        <option value="vipb_balanced">VIPB Balanced Fund</option>
+        <option value="vipb_fixed">VIPB Fixed Income Fund</option>
+        </optgroup>
         <option value="other">Other fund (manual NAV)</option>
       </select>
     </div>
@@ -1742,8 +1750,8 @@ tbody td{padding:11px 14px;vertical-align:middle}
 
 <div class="toast" id="toast"></div>
 
-<script src="advisor/fin.js?v=2026-12-10.2"></script>
-<script src="advisor/advisor.js?v=2026-12-10.2"></script>
+<script src="advisor/fin.js?v=2026-12-11.1"></script>
+<script src="advisor/advisor.js?v=2026-12-11.1"></script>
 <script>
 // ─── DATA SOURCES ─────────────────────────────────────────────────────────────
 // DSE moved from dsebd.org → dse.com.bd (a JSON API). The old site lives on at
@@ -2536,7 +2544,7 @@ let state = { transactions:[], currentPrices:{}, sectorMap:{}, lastSync:null, wa
 function commissionRate(){ return state.commissionOn===false?0:((+state.commissionRate||0)/100); }
 
 // Bump this on every deploy — the auto-updater compares it against the live file.
-const APP_VERSION='2026-12-10.2';
+const APP_VERSION='2026-12-11.1';
 
 // Manual escape hatch (data menu): unregister SWs, clear caches, hard reload fresh.
 function hardRefresh(){
@@ -6170,6 +6178,28 @@ const IDLC_FUNDS={
   income:'IDLC Income Fund'
 };
 const SIP_NAV_URL='https://idlc.com/aml/nav.php';
+// VIPB Asset Management — daily NAV on each fund's page (vipbamc.com/fund/<slug>)
+const VIPB_FUNDS={
+  vipb_sebl:{name:'VIPB SEBL 1st Unit Fund', slug:'vipb-sebl-1st-unit-fund'},
+  vipb_nli:{name:'VIPB NLI 1st Unit Fund', slug:'vipb-nli-1st-unit-fund'},
+  vipb_aiuf:{name:'VIPB Accelerated Income Unit Fund', slug:'vipb-accelerated-income-unit-fund'},
+  vipb_growth:{name:'VIPB Growth Fund', slug:'vipb-growth-fund'},
+  vipb_balanced:{name:'VIPB Balanced Fund', slug:'vipb-balanced-fund'},
+  vipb_fixed:{name:'VIPB Fixed Income Fund', slug:'vipb-fixed-income-fund'}
+};
+function sipFundName(key){ return IDLC_FUNDS[key]||(VIPB_FUNDS[key]&&VIPB_FUNDS[key].name)||key; }
+// Fetch NAV for one VIPB fund. Returns {nav,date} or null.
+async function fetchVIPBNav(key){
+  const f=VIPB_FUNDS[key]; if(!f) return null;
+  const html=await fetchViaProxy('https://vipbamc.com/fund/'+f.slug,20000,undefined,t=>t.includes(f.slug));
+  const t=html.replace(/\\"/g,'"');
+  const esc=f.slug.replace(/-/g,'\\-');
+  const m=t.match(new RegExp('"slug":"'+esc+'","code":"[A-Z0-9]+"[^{}]*?"nav":"([\\d.]+)"[^{}]*?"updatedAt":"([^"]+)"'));
+  if(!m) throw new Error('VIPB NAV not found');
+  const nav=parseFloat(m[1]); if(!(nav>0&&nav<100000)) return null;
+  const d=new Date(m[2]);
+  return {nav, date:isNaN(d)?'':d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})};
+}
 
 // Scrape weekly NAV table from IDLC Asset Management. Returns {key:{nav,date}}.
 async function fetchIDLCNav(){
@@ -6197,9 +6227,15 @@ async function fetchSipNav(){
   const btn=document.getElementById('sip-nav-btn');
   const st=document.getElementById('sip-nav-status');
   if(btn){btn.disabled=true;btn.textContent='⏳ Fetching…';}
-  if(st) st.textContent='Fetching latest NAV from IDLC Asset Management…';
+  if(st) st.textContent='Fetching latest NAV…';
   try{
-    const navs=await fetchIDLCNav();
+    const used=new Set((state.sips||[]).map(s=>s.fundKey));
+    const needIDLC=!used.size||[...used].some(k=>IDLC_FUNDS[k]);
+    const vipbKeys=[...used].filter(k=>VIPB_FUNDS[k]);
+    const jobs=[needIDLC?fetchIDLCNav():Promise.resolve({})].concat(vipbKeys.map(k=>fetchVIPBNav(k).then(v=>v?{[k]:v}:{})));
+    const res=await Promise.allSettled(jobs);
+    const navs=Object.assign({},...res.filter(r=>r.status==='fulfilled').map(r=>r.value));
+    const failed=res.filter(r=>r.status==='rejected').length;
     if(!Object.keys(navs).length) throw new Error('Could not read NAV table');
     let applied=0;
     (state.sips||[]).forEach(sip=>{
@@ -6207,11 +6243,11 @@ async function fetchSipNav(){
       if(n){ sip.nav=n.nav; sip.navDate=n.date; sip.navAt=new Date().toISOString(); applied++; }
     });
     save(); renderSIP();
-    const parts=Object.entries(navs).map(([k,v])=>`${IDLC_FUNDS[k]}: ৳${v.nav}`).join(' · ');
-    if(st) st.textContent=`✅ NAV updated (${navs.balanced?.date||Object.values(navs)[0].date}) — ${parts}`;
+    const parts=Object.entries(navs).map(([k,v])=>`${sipFundName(k)}: ৳${v.nav}${v.date?' ('+v.date+')':''}`).join(' · ');
+    if(st) st.textContent=`✅ NAV updated — ${parts}${failed?' · ⚠️ some sources failed':''}`;
     toast(`✅ Live NAV updated for ${applied} SIP${applied!==1?'s':''}`,'success');
   }catch(e){
-    if(st) st.textContent='❌ NAV fetch failed — enter NAV manually on each SIP. (IDLC publishes weekly, Sundays.)';
+    if(st) st.textContent='❌ NAV fetch failed — enter NAV manually on each SIP. (IDLC publishes weekly on Sundays; VIPB daily.)';
     toast('NAV fetch failed: '+(e.message||'network'),'error');
     console.warn('SIP NAV fetch error:',e);
   }finally{
@@ -6405,7 +6441,7 @@ function submitSip(){
   const customName=document.getElementById('sip-custom-name').value.trim();
   if(!amount||amount<=0) return toast('Enter a valid monthly amount','error');
   if(key==='other'&&!customName) return toast('Enter the fund name','error');
-  const fundName=key==='other'?customName:IDLC_FUNDS[key];
+  const fundName=key==='other'?customName:sipFundName(key);
   state.sips=state.sips||[];
   if(editingSipId){
     const sip=state.sips.find(s=>s.id===editingSipId);
