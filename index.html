@@ -117,6 +117,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .bench-row small{font-weight:500;opacity:.85}
 .bench-how{font-size:11px;color:var(--muted);line-height:1.55;margin-top:6px}
 .bench-how summary{cursor:pointer;color:var(--accent2)}
+.bench-days{max-height:190px;overflow:auto;margin-top:8px;border:1px solid var(--border);border-radius:8px}
+.bench-days table{width:100%;border-collapse:collapse;font-size:11px}
+.bench-days th{position:sticky;top:0;background:var(--surface2);text-align:left;padding:5px 8px;font-weight:600}
+.bench-days td{padding:4px 8px;border-top:1px solid var(--border);white-space:nowrap}
 .card-clickable{transition:border-color .15s}
 .card-clickable:hover{border-color:var(--accent2)}
 .returns-detail{display:none;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin:-8px 0 22px;padding:14px 16px;background:var(--surface2);border:1px solid var(--border);border-radius:12px}
@@ -2102,11 +2106,17 @@ function parseDSEX(html){
   return (val>2000&&val<20000)?val:null;
 }
 async function fetchAndSaveDSEX(){
+  fetchDSEXCloses(); // official daily closes (throttled)
   try{
-    const html=await fetchViaProxy('https://old.dsebd.org/',12000);
-    const val=parseDSEX(html);
+    let val=null;
+    try{
+      const txt=await fetchViaProxy('https://www.dse.com.bd/api/live/snapshot',12000,'text',t=>t.includes('"DSEX"'),true);
+      const m=txt.match(/"key"\s*:\s*"DSEX"\s*,\s*"value"\s*:\s*([\d.]+)/);
+      if(m&&+m[1]>1000) val=Math.round(+m[1]*100)/100;
+    }catch(_){}
+    if(!val){ const html=await fetchViaProxy('https://old.dsebd.org/',12000); val=parseDSEX(html); }
     if(val){
-      const date=new Date().toISOString().split('T')[0];
+      const date=bdToday();
       state.dsexSnapshots=(state.dsexSnapshots||[]).filter(s=>s.date!==date);
       state.dsexSnapshots.push({date,value:val});
       if(state.dsexSnapshots.length>730) state.dsexSnapshots=state.dsexSnapshots.slice(-730);
@@ -2324,7 +2334,7 @@ function renderPerfChart(){
 
   // DSEX overlay — normalize to same starting value as portfolio
   // (ignore index values older than the portfolio itself, or the comparison starts years too early)
-  const dsexSnapsAll=(state.dsexSnapshots||[]).filter(s=>s.date>=cutStr&&s.date>=labelDates[0]).sort((a,b)=>a.date.localeCompare(b.date));
+  const dsexSnapsAll=getDSEXSeries().filter(s=>s.date>=cutStr&&s.date>=labelDates[0]);
   let dsexPts='', dsexLegend='';
   const dsexColor='#94a3b8';
   if(dsexSnapsAll.length>=2){
@@ -2355,7 +2365,7 @@ function renderPerfChart(){
     }
   }
 
-  const dsexManualInput=(state.dsexSnapshots||[]).length===0?`
+  const dsexManualInput=getDSEXSeries().length===0?`
   <div style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--muted)">
     <span>DSEX today:</span>
     <input id="dsex-manual" class="form-input" type="number" style="width:100px;padding:4px 8px;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:12px;outline:none" placeholder="e.g. 6234"/>
@@ -2621,7 +2631,7 @@ let state = { transactions:[], currentPrices:{}, sectorMap:{}, lastSync:null, wa
 function commissionRate(){ return state.commissionOn===false?0:((+state.commissionRate||0)/100); }
 
 // Bump this on every deploy — the auto-updater compares it against the live file.
-const APP_VERSION='2026-12-29.3';
+const APP_VERSION='2026-12-29.4';
 
 // Manual escape hatch (data menu): unregister SWs, clear caches, hard reload fresh.
 function hardRefresh(){
@@ -2866,14 +2876,18 @@ function applyQuotes(rows){
   (rows||[]).forEach(r=>{ if(r&&r.code) map[String(r.code).toUpperCase()]=r; });
   const allSyms=[...new Set([...getSymbols(),...(state.watchlist||[]).map(w=>w.symbol)])];
   const matched=[],notFound=[];
-  const today=new Date().toISOString().split('T')[0];
+  const today=bdToday();
   state.prevPrices=state.prevPrices||{};
   allSyms.forEach(s=>{
     const q=map[String(s).toUpperCase()];
     const price=q&&+q.price>0?+q.price:0;
     if(price>0){
       const old=state.currentPrices[s];
-      if(old>0&&(state.prevPrices[s]?.date)!==today) state.prevPrices[s]={price:old,date:today};
+      // Day change baseline = previous trading day's close, derived from DSE's own
+      // change % (the price before our last sync may be days old or mid-session).
+      const chg=q&&q.changePct!=null&&isFinite(+q.changePct)&&+q.changePct>-100?+q.changePct:null;
+      if(chg!==null) state.prevPrices[s]={price:price/(1+chg/100),date:today,src:'dse'};
+      else if(old>0&&(state.prevPrices[s]?.date)!==today) state.prevPrices[s]={price:old,date:today};
       state.currentPrices[s]=price; matched.push({sym:s,price});
       if(q.sector&&!state.sectorMap[s]) state.sectorMap[s]=q.sector; // sector comes free
     } else notFound.push(s);
@@ -2905,7 +2919,7 @@ function parsePrices(html){
   });
   const allSyms=[...new Set([...getSymbols(),...(state.watchlist||[]).map(w=>w.symbol)])];
   const matched=[],notFound=[];
-  const today=new Date().toISOString().split('T')[0];
+  const today=bdToday();
   state.prevPrices=state.prevPrices||{};
   allSyms.forEach(s=>{
     const price=map[s]||map[s.toUpperCase()];
@@ -2983,7 +2997,7 @@ function calcPnL(sym, purpose){
 // ─── DAY CHANGE (vs previous sync baseline) ──────────────────────────────────
 function getDayChange(sym){
   const cp=state.currentPrices[sym], pp=(state.prevPrices||{})[sym];
-  const today=new Date().toISOString().split('T')[0];
+  const today=bdToday();
   if(!cp||!pp||!pp.price||pp.date!==today) return null;
   return {abs:cp-pp.price, pct:(cp-pp.price)/pp.price*100};
 }
@@ -3414,7 +3428,6 @@ function applyIncomeView(){
 }
 
 // ─── BENCHMARK: my stocks vs the same money in DSEX ──────────────────────────
-const BENCH_START='2026-01-01';
 // Official DSEX daily closes (dse.com.bd index-history), "day:close" per month.
 // Needed because synced snapshots only began in June 2026. Later dates come from sync.
 const DSEX_CLOSES={
@@ -3431,32 +3444,72 @@ const DSEX_CLOSES={
   '2026-11':'01:5385.15 02:5333.58 03:5284.32 04:5341.63 05:5413.04 08:5402.69 09:5392.82 10:5436.74 11:5445.06 12:5444.91 15:5460.56 16:5463.28 17:5491.79 18:5500.84 19:5505.64 22:5565.59 23:5557.18 24:5588.02 25:5533.32 26:5526.38 29:5560.38 30:5564.26',
   '2026-12':'01:5614.06 02:5594.17 03:5570.62 06:5563.19 07:5574.74 08:5621.63 09:5614.95 10:5617.89 13:5628.17 14:5656.83 15:5684.41 17:5650.52 20:5615.06 21:5591.35 22:5619.24 23:5612.38 24:5605.40 27:5599.09 28:5633.53'
 };
-function calcBenchmark(myGain, ownMoney){
+// Bangladesh calendar date (UTC+6) — DSE trading days are BD dates
+function bdDate(t){ const ms=t==null?Date.now():new Date(t).getTime(); return isNaN(ms)?'':new Date(ms+6*3600000).toISOString().slice(0,10); }
+function bdToday(){ return bdDate(); }
+// One DSEX series for every chart and comparison: official DSE closes (built-in
+// table + fetched from dse.com.bd), and a synced live value only for a day that
+// has no official close yet (today).
+function getDSEXIndex(){
   const idx={};
-  (state.dsexSnapshots||[]).forEach(s=>{ if(s.date>=BENCH_START&&s.value>0) idx[s.date]=s.value; });
-  Object.entries(DSEX_CLOSES).forEach(([m,days])=>days.split(' ').forEach(p=>{
-    const [d,v]=p.split(':'); idx[m+'-'+d]=+v; // official close wins over an intraday sync
-  }));
-  const dates=Object.keys(idx).sort();
-  // Last close on or before the date (markets shut on weekends/holidays)
-  const at=d=>{ let v=idx[dates[0]]; for(const x of dates){ if(x>d) break; v=idx[x]; } return v; };
-  const txs=(state.transactions||[]).filter(t=>t.date&&t.quantity>0&&t.price>0);
+  Object.entries(DSEX_CLOSES).forEach(([m,days])=>days.split(' ').forEach(p=>{ const [d,v]=p.split(':'); idx[m+'-'+d]=+v; }));
+  Object.entries(state.dsexCloses||{}).forEach(([d,v])=>{ if(v>1000) idx[d]=+v; });
+  // A synced live value only counts for days after the last official close
+  const lastOfficial=Object.keys(idx).sort().pop()||'';
+  (state.dsexSnapshots||[]).forEach(s=>{ if(s.date>lastOfficial&&s.value>1000) idx[s.date]=s.value; });
+  return idx;
+}
+function getDSEXSeries(){ const idx=getDSEXIndex(); return Object.keys(idx).sort().map(date=>({date,value:idx[date]})); }
+// Official daily closes from dse.com.bd, from just before the first trade to today.
+let _dsexClosesBusy=false;
+async function fetchDSEXCloses(force){
+  if(_dsexClosesBusy) return;
+  const txDates=(state.transactions||[]).map(t=>t.date).filter(Boolean).sort();
+  if(!txDates.length) return;
+  const last=state.dsexClosesAt?Date.now()-new Date(state.dsexClosesAt):Infinity;
+  if(!force&&last<3*3600000) return; // at most every 3 hours
+  _dsexClosesBusy=true;
+  try{
+    const from=new Date(new Date(txDates[0]).getTime()-14*86400000).toISOString().slice(0,10);
+    const url=`https://www.dse.com.bd/api/live/data-archive/market-summary?from=${from}&to=${bdToday()}`;
+    const txt=await fetchViaProxy(url,15000,'text',t=>t.includes('"rows"')&&t.includes('"dsex"'),true);
+    const m=txt.match(/\{[\s\S]*"rows"[\s\S]*\}/);
+    const rows=(JSON.parse(m?m[0]:txt).rows)||[];
+    const out=Object.assign({},state.dsexCloses||{});
+    rows.forEach(r=>{ if(r&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)&&+r.dsex>1000) out[r.date]=Math.round(+r.dsex*100)/100; });
+    if(rows.length){ state.dsexCloses=out; state.dsexClosesAt=new Date().toISOString(); save(); if(currentTab==='dashboard') renderDashboard(); }
+  }catch(e){ console.warn('DSEX closes fetch failed:',e); }
+  finally{ _dsexClosesBusy=false; }
+}
+function calcBenchmark(myGain, ownMoney){
+  const txs=(state.transactions||[]).filter(t=>t.date&&t.quantity>0&&t.price>0).sort((a,b)=>a.date.localeCompare(b.date));
   if(!txs.length||!(ownMoney>0)) return null;
+  const idx=getDSEXIndex(), dates=Object.keys(idx).sort();
+  if(!dates.length) return null;
+  // Close of the day itself, or the last trading day before it (weekends/holidays)
+  const dayOf=d=>{ let x0=null; for(const x of dates){ if(x>d) break; x0=x; } return x0||dates[0]; };
+  const at=d=>idx[dayOf(d)];
+  const first=txs[0].date;
   // Value the index on the day the share prices were last synced, so both sides match
-  const lastTx=txs.reduce((m,t)=>t.date>m?t.date:m,BENCH_START);
-  const synced=(state.lastSync||'').slice(0,10);
+  const lastTx=txs[txs.length-1].date;
+  const synced=bdDate(state.lastSync);
   const asOf=synced>lastTx?synced:lastTx;
   const now=at(asOf), cr=commissionRate();
   // Replay every buy/sell as if the same taka went into / came out of DSEX that day
   let units=0, net=0;
+  const days={};
   txs.forEach(t=>{
     const gross=t.quantity*t.price;
     const amt=t.type==='buy'?gross*(1+cr):-gross*(1-cr);
-    units+=amt/at(t.date); net+=amt;
+    const iv=at(t.date);
+    units+=amt/iv; net+=amt;
+    const dd=days[t.date]=days[t.date]||{date:t.date,used:dayOf(t.date),dsex:iv,buy:0,sell:0};
+    if(amt>0) dd.buy+=amt; else dd.sell-=amt;
   });
   const dsexGain=units*now-net;
   return { myGain, dsexGain, diff:myGain-dsexGain, myPct:myGain/ownMoney*100, dsexPct:dsexGain/ownMoney*100,
-           startVal:at(BENCH_START), now, asOf, marketPct:(now/at(BENCH_START)-1)*100 };
+           first, startUsed:dayOf(first), startVal:at(first), now, nowUsed:dayOf(asOf), asOf,
+           marketPct:(now/at(first)-1)*100, noEarlyData:dates[0]>first, days:Object.values(days) };
 }
 
 function renderDashboard(){
@@ -3524,24 +3577,34 @@ function renderDashboard(){
   const syncTxt=synced?`prices ${synced.toLocaleDateString('en-GB',{day:'numeric',month:'short'})}, ${synced.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}`:'prices not synced yet';
 
   // DSEX benchmark card
-  const bm=calcBenchmark(grandTotal,ownMoney);
+  // DSEX is a price index (no cash dividends), so compare price gains with price
+  // gains; cash dividends are shown on top as an extra the index doesn't have.
+  const bm=calcBenchmark(grandTotal-totCashDiv,ownMoney);
   let dsexCardHtml;
   if(bm){
     const tk=n=>(n<0?'−':'+')+'৳'+Math.abs(Math.round(n)).toLocaleString('en-US');
     const pc=n=>(n<0?'−':'+')+Math.abs(n).toFixed(1)+'%';
     const col=n=>n>=0?'var(--green)':'var(--red)';
     const row=(lbl,g,p)=>`<div class="bench-row"><span>${lbl}</span><b style="color:${col(g)}">${tk(g)} <small>(${pc(p)})</small></b></div>`;
+    const pts=v=>(+v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+    const withDiv=bm.diff+totCashDiv;
+    const dayRows=bm.days.map(d=>`<tr><td>${fmtDate(d.date)}${d.used!==d.date?` <span title="market closed — previous close used">*</span>`:''}</td><td style="text-align:right">${pts(d.dsex)}</td><td style="text-align:right">${d.buy?fmt(d.buy):''}${d.buy&&d.sell?' / ':''}${d.sell?'−'+fmt(d.sell):''}</td></tr>`).join('');
     dsexCardHtml=`<div class="card bench-card"><div class="card-icon">📊</div><div class="card-label">My Stocks vs Market (DSEX)</div>
-      <div class="ov-card-hint">শেয়ার না কিনে একই টাকা DSEX ইনডেক্সে রাখলে কত হতো</div>
+      <div class="ov-card-hint">প্রতিটা কেনা-বেচার দিনে শেয়ারের বদলে একই টাকা DSEX-এ রাখলে কত হতো</div>
       <div class="card-value ${bm.diff>=0?'green':'red'}" style="font-size:19px">৳${Math.abs(Math.round(bm.diff)).toLocaleString('en-US')} ${bm.diff>=0?'ahead of':'behind'} the market</div>
-      ${row('My stocks earned',bm.myGain,bm.myPct)}
+      ${row('My stocks (price gain)',bm.myGain,bm.myPct)}
       ${row('Same money in DSEX',bm.dsexGain,bm.dsexPct)}
-      <div class="card-sub">Since ${fmtDate(BENCH_START)}</div>
+      ${totCashDiv>0?`<div class="bench-row" style="color:var(--muted)"><span>+ Cash dividends (DSEX has none)</span><b style="color:var(--green)">${tk(totCashDiv)}</b></div>
+      <div class="bench-row"><span>Including dividends</span><b style="color:${col(withDiv)}">৳${Math.abs(Math.round(withDiv)).toLocaleString('en-US')} ${withDiv>=0?'ahead':'behind'}</b></div>`:''}
+      <div class="card-sub">Since your first buy · ${fmtDate(bm.first)} · DSEX ${pts(bm.startVal)} → ${pts(bm.now)} (${pc(bm.marketPct)})</div>
+      ${bm.noEarlyData?'<div class="ov-warn">⚠️ DSEX data before your first trade is missing — sync prices to download it.</div>':''}
       <details class="bench-how"><summary>How is this calculated?</summary>
-        <b>My stocks:</b> the total gain shown on the left (sales + shares held + bonus + dividends).<br>
-        <b>Same money in DSEX:</b> what you would have if every buy and sell had gone into the DSEX index on the same day instead.<br>
+        <b>My stocks:</b> profit from sales + gain on shares held + bonus shares (cash dividends shown separately, because the DSEX index doesn't include them).<br>
+        <b>Same money in DSEX:</b> every buy and sell (with 0.4% commission) is replayed as if that taka had gone into / come out of DSEX at that day's official closing point.<br>
         <b>%</b> is gain ÷ ${fmt(ownMoney)} of your own money.<br>
-        The DSEX index itself went ${Math.round(bm.startVal).toLocaleString('en-US')} → ${Math.round(bm.now).toLocaleString('en-US')} (${pc(bm.marketPct)}) from ${fmtDate(BENCH_START)} to ${fmtDate(bm.asOf)}. DSEX does not include dividends.
+        DSEX was <b>${pts(bm.startVal)}</b> on ${fmtDate(bm.startUsed)} (your first buy) and <b>${pts(bm.now)}</b> on ${fmtDate(bm.nowUsed)}${bm.nowUsed===bm.asOf?'':' (last close before your price sync)'} — the index alone moved ${pc(bm.marketPct)}.
+        <div class="bench-days"><table><thead><tr><th>Trade day</th><th style="text-align:right">DSEX close</th><th style="text-align:right">Bought / sold</th></tr></thead><tbody>${dayRows}</tbody></table></div>
+        <div style="margin-top:4px">Points: official DSE closing values (dse.com.bd). * = market closed that day, previous close used.</div>
       </details></div>`;
   } else {
     dsexCardHtml=`<div class="card bench-card"><div class="card-icon">📊</div><div class="card-label">My Stocks vs Market (DSEX)</div><div class="card-value" style="font-size:13px;color:var(--muted)">Add a trade to compare</div></div>`;
@@ -3558,7 +3621,7 @@ function renderDashboard(){
     <div class="ov-kpis">
       ${kpi('Value today',fmt(valueNow),'','আজকের দামে আপনার সব শেয়ার (বোনাস শেয়ারসহ)')}
       ${kpi('Total gain',plus(grandTotal)+(ownRetPct!==null?` <small>(${pctTxt(ownRetPct)})</small>`:''),sgn(grandTotal),ownMoney>0?`শুরু থেকে মোট লাভ — নিজের ${fmt(ownMoney)} টাকার উপর`:'শুরু থেকে মোট লাভ')}
-      ${kpi('Today',dayHas?plus(dayGain)+(dayPct!==null?` <small>(${pctTxt(dayPct)})</small>`:''):'—',dayHas?sgn(dayGain):'',dayHas?'আজ দাম ওঠানামায় লাভ/ক্ষতি':'আজ এখনো price sync হয়নি')}
+      ${kpi('Today',dayHas?plus(dayGain)+(dayPct!==null?` <small>(${pctTxt(dayPct)})</small>`:''):'—',dayHas?sgn(dayGain):'',dayHas?'আগের দিনের closing দামের তুলনায় (DSE)':'আজ এখনো price sync হয়নি')}
       ${kpi('Yearly return',xirr!==null?pctTxt(xirr)+'<small>/yr</small>':'—',xirr!==null?sgn(xirr):'',xirr!==null?'বছরে গড়ে কত % — কবে কত টাকা দিয়েছেন তা ধরে (XIRR)':'অন্তত ১ মাসের লেনদেন লাগবে')}
     </div>
     <button class="ov-more" id="ov-more-btn" onclick="toggleReturnsDetail()">${retOpen?'▴ Hide':'▾ More'} numbers</button>
