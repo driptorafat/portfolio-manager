@@ -84,6 +84,35 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .card-value.red{color:var(--red)}
 .card-sub{font-size:11px;color:var(--muted);margin-top:4px}
 .bench-card{grid-column:span 2}
+/* Dashboard overview: hero strip + three explained cards */
+.ov-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px}
+.ov-grid .bench-card{grid-column:auto}
+.ov-hero{grid-column:1/-1;padding:18px 22px}
+.ov-hero-top{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 14px;margin-bottom:12px}
+.ov-meta{font-size:11.5px;color:var(--muted)}
+.ov-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:0}
+.ov-kpi{padding:2px 18px;border-left:1px solid var(--border)}
+.ov-kpi:first-child{padding-left:0;border-left:0}
+.ov-kpi-lbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+.ov-kpi-val{font-size:26px;font-weight:700;line-height:1.2;margin:4px 0 3px;white-space:nowrap}
+.ov-kpi-val small{font-size:14px;font-weight:600;opacity:.85}
+.ov-kpi-val.green{color:var(--green)} .ov-kpi-val.red{color:var(--red)}
+.ov-kpi-hint{font-size:11.5px;color:var(--muted);line-height:1.45}
+.ov-more{margin-top:12px;background:none;border:0;padding:0;color:var(--accent2);font-size:12px;cursor:pointer}
+.ov-card-hint{font-size:11.5px;color:var(--muted);margin:-3px 0 10px;line-height:1.45}
+.ov-line{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;font-size:13px;padding:6px 0}
+.ov-line b{white-space:nowrap;font-weight:600}
+.ov-line b.green{color:var(--green)} .ov-line b.red{color:var(--red)}
+.ov-line-hint{font-size:10.5px;color:var(--muted);margin-top:1px}
+.ov-total{border-top:1px solid var(--border);margin-top:4px;padding-top:9px;font-weight:700}
+.ov-total b{font-size:15px;font-weight:700}
+.ov-sep{height:1px;background:var(--border);margin:4px 0}
+.ov-result{margin-top:8px;font-size:13px;font-weight:700;padding:7px 10px;border-radius:8px;background:var(--surface2)}
+.ov-result.green{color:var(--green)} .ov-result.red{color:var(--red)}
+.ov-note{font-size:10.5px;color:var(--muted);margin-top:8px;line-height:1.5}
+.ov-warn{font-size:11px;color:var(--red);margin-top:6px}
+@media(max-width:1100px){.ov-grid{grid-template-columns:1fr 1fr}.ov-grid .bench-card{grid-column:1/-1}.ov-kpis{grid-template-columns:1fr 1fr;row-gap:14px}.ov-kpi:nth-child(3){padding-left:0;border-left:0}}
+@media(max-width:640px){.ov-grid{grid-template-columns:1fr}.ov-hero{padding:16px}.ov-kpi{padding:0 10px}.ov-kpi:nth-child(odd){padding-left:0;border-left:0}.ov-kpi-val{font-size:20px}.ov-kpi-val small{font-size:12px}}
 .bench-row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 10px;font-size:13px;margin-top:7px}
 .bench-row small{font-weight:500;opacity:.85}
 .bench-how{font-size:11px;color:var(--muted);line-height:1.55;margin-top:6px}
@@ -773,7 +802,7 @@ body.locked{overflow:hidden}
       <button class="btn-sync" style="font-size:12px;padding:5px 12px" onclick="toggleCustomizePanel()">⚙️ Customize</button>
       <div id="customize-panel" class="theme-menu" style="right:0;top:38px;min-width:230px"></div>
     </div>
-    <div class="summary-grid" id="summary-cards"></div>
+    <div class="ov-grid" id="summary-cards"></div>
     <div id="returns-detail" class="returns-detail"></div>
 
     <!-- Net Worth & Goals -->
@@ -2592,7 +2621,7 @@ let state = { transactions:[], currentPrices:{}, sectorMap:{}, lastSync:null, wa
 function commissionRate(){ return state.commissionOn===false?0:((+state.commissionRate||0)/100); }
 
 // Bump this on every deploy — the auto-updater compares it against the live file.
-const APP_VERSION='2026-12-29.2';
+const APP_VERSION='2026-12-29.3';
 
 // Manual escape hatch (data menu): unregister SWs, clear caches, hard reload fresh.
 function hardRefresh(){
@@ -3113,8 +3142,8 @@ function toggleReturnsDetail(){
   const el=document.getElementById('returns-detail');
   if(el) el.classList.toggle('open',state.uiPrefs.returnsOpen);
   // update the chevron label without a full re-render
-  const lbl=document.querySelector('#summary-cards .card-clickable .card-label span');
-  if(lbl) lbl.textContent=(state.uiPrefs.returnsOpen?'▴':'▾')+' details';
+  const lbl=document.getElementById('ov-more-btn');
+  if(lbl) lbl.textContent=(state.uiPrefs.returnsOpen?'▴ Hide':'▾ More')+' numbers';
 }
 
 // ─── CUSTOMIZE DASHBOARD ─────────────────────────────────────────────────────
@@ -3461,7 +3490,7 @@ function renderDashboard(){
   const totCashDiv=divs.reduce((s,d)=>s+(d.cashAmount!=null?d.cashAmount||0:(d.type==='cash'?d.amount||0:0)),0);
   const totBonusDiv=divs.reduce((s,d)=>s+(d.bonusShares!=null?d.bonusShares||0:(d.type==='bonus'?d.amount||0:0)),0);
 
-  // Current market value of all bonus shares received (bonus qty × current price per symbol)
+  // Current market value of bonus shares still held (bonus qty × current price)
   let totBonusValue=0;
   syms.forEach(sym=>{
     const ds=getDivStats(sym);
@@ -3470,17 +3499,29 @@ function renderDashboard(){
       if(cp) totBonusValue+=ds.totalBonusShares*cp;
     }
   });
+  // What the shares are worth today — bonus shares are part of what you own
+  const valueNow=totPortVal+totBonusValue;
 
-  // Grand total = P&L + cash dividends + current value of bonus shares
+  // Total gain = sold-share profit + gain on shares held + bonus shares + cash dividends
   const grandTotal=totalPnL+totCashDiv+totBonusValue;
-  const grandRetPct=totInv>0?(grandTotal/totInv)*100:null;
-  // Return measured against the money you actually brought in from outside.
-  // Current cost basis absorbs profits that were sold and reinvested, which
-  // inflates the denominator and understates how hard your own money worked.
-  const ownMoney=getCapitalFlow().totalFresh;
+  // % is always measured against the money you brought in from outside.
+  // (Current cost basis also contains reinvested sale profits, which would
+  // inflate the denominator and understate how hard your own money worked.)
+  const cf=getCapitalFlow();
+  const ownMoney=cf.totalFresh;
   const ownRetPct=ownMoney>0?(grandTotal/ownMoney)*100:null;
-  const cagr=calcCAGR(grandRetPct);
+  const cagr=calcCAGR(ownRetPct);
   const pYrs=portfolioYears()||0;
+  // Built-in cross-check: own money + gain must equal what you have now
+  // (shares at today's price + sale money not reinvested + cash dividends).
+  const haveNow=valueNow+cf.idlePool+totCashDiv;
+  const recOK=Math.abs(haveNow-(ownMoney+grandTotal))<1;
+  const heldSyms=syms.filter(sym=>calcPnL(sym,'investing').heldQty+calcPnL(sym,'trading').heldQty>0).length;
+
+  const sgn=n=>n>=0?'green':'red';
+  const pctTxt=p=>(p>=0?'+':'')+p.toFixed(2)+'%';
+  const synced=state.lastSync?new Date(state.lastSync):null;
+  const syncTxt=synced?`prices ${synced.toLocaleDateString('en-GB',{day:'numeric',month:'short'})}, ${synced.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}`:'prices not synced yet';
 
   // DSEX benchmark card
   const bm=calcBenchmark(grandTotal,ownMoney);
@@ -3491,49 +3532,74 @@ function renderDashboard(){
     const col=n=>n>=0?'var(--green)':'var(--red)';
     const row=(lbl,g,p)=>`<div class="bench-row"><span>${lbl}</span><b style="color:${col(g)}">${tk(g)} <small>(${pc(p)})</small></b></div>`;
     dsexCardHtml=`<div class="card bench-card"><div class="card-icon">📊</div><div class="card-label">My Stocks vs Market (DSEX)</div>
-      <div class="card-value ${bm.diff>=0?'green':'red'}">৳${Math.abs(Math.round(bm.diff)).toLocaleString('en-US')} ${bm.diff>=0?'ahead of':'behind'} the market</div>
+      <div class="ov-card-hint">শেয়ার না কিনে একই টাকা DSEX ইনডেক্সে রাখলে কত হতো</div>
+      <div class="card-value ${bm.diff>=0?'green':'red'}" style="font-size:19px">৳${Math.abs(Math.round(bm.diff)).toLocaleString('en-US')} ${bm.diff>=0?'ahead of':'behind'} the market</div>
       ${row('My stocks earned',bm.myGain,bm.myPct)}
       ${row('Same money in DSEX',bm.dsexGain,bm.dsexPct)}
       <div class="card-sub">Since ${fmtDate(BENCH_START)}</div>
       <details class="bench-how"><summary>How is this calculated?</summary>
-        <b>My stocks:</b> profit from sales + current gain + dividends.<br>
+        <b>My stocks:</b> the total gain shown on the left (sales + shares held + bonus + dividends).<br>
         <b>Same money in DSEX:</b> what you would have if every buy and sell had gone into the DSEX index on the same day instead.<br>
         <b>%</b> is gain ÷ ${fmt(ownMoney)} of your own money.<br>
         The DSEX index itself went ${Math.round(bm.startVal).toLocaleString('en-US')} → ${Math.round(bm.now).toLocaleString('en-US')} (${pc(bm.marketPct)}) from ${fmtDate(BENCH_START)} to ${fmtDate(bm.asOf)}. DSEX does not include dividends.
       </details></div>`;
   } else {
-    dsexCardHtml=`<div class="card"><div class="card-icon">📊</div><div class="card-label">My Stocks vs Market (DSEX)</div><div class="card-value" style="font-size:13px;color:var(--muted)">Add a trade to compare</div></div>`;
+    dsexCardHtml=`<div class="card bench-card"><div class="card-icon">📊</div><div class="card-label">My Stocks vs Market (DSEX)</div><div class="card-value" style="font-size:13px;color:var(--muted)">Add a trade to compare</div></div>`;
   }
 
+  const kpi=(lbl,val,cls,hint)=>`<div class="ov-kpi"><div class="ov-kpi-lbl">${lbl}</div><div class="ov-kpi-val ${cls||''}">${val}</div><div class="ov-kpi-hint">${hint}</div></div>`;
+  const line=(lbl,hint,val,cls,strong)=>`<div class="ov-line${strong?' ov-total':''}"><div><div>${lbl}</div>${hint?`<div class="ov-line-hint">${hint}</div>`:''}</div><b class="${cls||''}">${val}</b></div>`;
+  const plus=n=>(n>=0?'+':'−')+fmt(Math.abs(n));
   const retOpen=(state.uiPrefs||{}).returnsOpen;
-  const totalReturnCard=`<div class="card card-clickable" onclick="toggleReturnsDetail()" style="cursor:pointer">
-    <div class="card-icon">🏆</div>
-    <div class="card-label">Total Return <span style="font-size:10px;color:var(--muted)">${retOpen?'▴':'▾'} details</span></div>
-    <div class="card-value ${grandTotal>=0?'green':'red'}">${fmtPnl(grandTotal)}${grandRetPct!==null?' <span style="font-size:14px;opacity:.8">('+grandRetPct.toFixed(2)+'%)</span>':''}</div>
-    <div class="card-sub">P&L + dividends + bonus value</div>
-  </div>`;
-  document.getElementById('summary-cards').innerHTML=
-    card('Portfolio Value',fmt(totPortVal),'','Current holdings value','💼')+
-    card('Total Invested',fmt(totInv),'','Open positions cost','💰')+
-    totalReturnCard+
-    card('Holdings',String(invHeld+trdHeld),'',`${invHeld} investing · ${trdHeld} trading`,'🗂️')+
-    card('Cash Dividend',fmt(totCashDiv),'green','Total cash dividend income','💵')+
-    card('Bonus Shares',totBonusDiv?String(totBonusDiv)+' shares':'0 shares',totBonusValue>0?'green':'',totBonusValue>0?'Market value: '+fmt(totBonusValue):'No price data yet','🎁')+
-    dsexCardHtml;
 
-  // Returns detail (expandable) — the secondary metrics live here
+  const heroHtml=`<div class="card ov-hero">
+    <div class="ov-hero-top"><div class="card-label" style="margin:0">📈 My Share Portfolio</div>
+      <div class="ov-meta">${heldSyms} stocks · ${invHeld} investing · ${trdHeld} trading · ${syncTxt}</div></div>
+    <div class="ov-kpis">
+      ${kpi('Value today',fmt(valueNow),'','আজকের দামে আপনার সব শেয়ার (বোনাস শেয়ারসহ)')}
+      ${kpi('Total gain',plus(grandTotal)+(ownRetPct!==null?` <small>(${pctTxt(ownRetPct)})</small>`:''),sgn(grandTotal),ownMoney>0?`শুরু থেকে মোট লাভ — নিজের ${fmt(ownMoney)} টাকার উপর`:'শুরু থেকে মোট লাভ')}
+      ${kpi('Today',dayHas?plus(dayGain)+(dayPct!==null?` <small>(${pctTxt(dayPct)})</small>`:''):'—',dayHas?sgn(dayGain):'',dayHas?'আজ দাম ওঠানামায় লাভ/ক্ষতি':'আজ এখনো price sync হয়নি')}
+      ${kpi('Yearly return',xirr!==null?pctTxt(xirr)+'<small>/yr</small>':'—',xirr!==null?sgn(xirr):'',xirr!==null?'বছরে গড়ে কত % — কবে কত টাকা দিয়েছেন তা ধরে (XIRR)':'অন্তত ১ মাসের লেনদেন লাগবে')}
+    </div>
+    <button class="ov-more" id="ov-more-btn" onclick="toggleReturnsDetail()">${retOpen?'▴ Hide':'▾ More'} numbers</button>
+  </div>`;
+
+  const moneyHtml=`<div class="card ov-card"><div class="card-icon">💰</div>
+    <div class="card-label">Money In vs Money Now</div>
+    <div class="ov-card-hint">আপনি কত টাকা দিয়েছেন, আর এখন আপনার কত আছে</div>
+    ${line('Own money put in','নিজের পকেট থেকে শেয়ার কিনতে দেওয়া টাকা',fmt(ownMoney))}
+    <div class="ov-sep"></div>
+    ${line('Shares at today\'s price','বোনাস শেয়ারসহ',fmt(valueNow))}
+    ${cf.idlePool>=1?line('Sale money not reinvested','শেয়ার বিক্রির টাকা যা দিয়ে আর কেনা হয়নি',fmt(cf.idlePool)):''}
+    ${line('Cash dividends received','',fmt(totCashDiv))}
+    ${line('You have now','',fmt(haveNow),'',true)}
+    <div class="ov-result ${sgn(haveNow-ownMoney)}">${haveNow-ownMoney>=0?'লাভ':'ক্ষতি'}: ${plus(haveNow-ownMoney)}${ownMoney>0?` (${pctTxt((haveNow-ownMoney)/ownMoney*100)})`:''}</div>
+    ${recOK?'':'<div class="ov-warn">⚠️ The two cards don\'t add up — please report this.</div>'}
+  </div>`;
+
+  const cr=commissionRate();
+  const brkHtml=`<div class="card ov-card"><div class="card-icon">🧮</div>
+    <div class="card-label">Where the Gain Came From</div>
+    <div class="ov-card-hint">মোট লাভ কোন কোন জায়গা থেকে এসেছে</div>
+    ${line('Profit from shares sold','বিক্রি করা শেয়ারে লাভ/ক্ষতি (realized)',plus(totReal),sgn(totReal))}
+    ${line('Shares you still hold','কেনা দামের তুলনায় এখনকার দামে (unrealized)',plus(totUnreal),sgn(totUnreal))}
+    ${line(`Bonus shares (${totBonusDiv})`,'বিনামূল্যে পাওয়া শেয়ারের আজকের দাম',plus(totBonusValue),totBonusValue>0?'green':'')}
+    ${line('Cash dividends','নগদ লভ্যাংশ',plus(totCashDiv),totCashDiv>0?'green':'')}
+    ${line('Total gain','',plus(grandTotal),sgn(grandTotal),true)}
+    ${cr>0?`<div class="ov-note">ব্রোকারেজ কমিশন ${fmt(totalCommission())} (${(cr*100).toFixed(2).replace(/\.?0+$/,'')}%) উপরের সব হিসাবে আগেই বাদ দেওয়া হয়েছে।</div>`:''}
+  </div>`;
+
+  document.getElementById('summary-cards').innerHTML=heroHtml+moneyHtml+brkHtml+dsexCardHtml;
+
+  // "More numbers" (expandable) — secondary figures, each explained
   const mini=(lbl,val,cls,sub)=>`<div class="ret-mini"><div class="ret-mini-lbl">${lbl}</div><div class="ret-mini-val ${cls||''}">${val}</div><div class="ret-mini-sub">${sub||''}</div></div>`;
+  const unrPct=totInv>0?(valueNow-totInv)/totInv*100:null;
   document.getElementById('returns-detail').innerHTML=
-    mini('Return on Own Money',
-      ownRetPct!==null?(ownRetPct>=0?'+':'')+ownRetPct.toFixed(2)+'%':'—',
-      ownRetPct!==null?(ownRetPct>=0?'green':'red'):'',
-      ownMoney>0?`Gain ÷ ${fmt(ownMoney)} you deposited`:'Needs share trades')+
-    mini('Realized P&L',fmtPnl(totReal),totReal>=0?'green':'red','Closed trades')+
-    mini('Unrealized P&L',fmtPnl(totUnreal),totUnreal>=0?'green':'red','Open positions vs cost')+
-    mini("Day's Gain",dayHas?fmtPnl(dayGain)+(dayPct!==null?' ('+(dayPct>=0?'+':'')+dayPct.toFixed(2)+'%)':''):'—',dayHas?(dayGain>=0?'green':'red'):'','Today vs previous sync')+
-    mini('XIRR',xirr!==null?(xirr>=0?'+':'')+xirr.toFixed(2)+'%/yr':'—',xirr!==null?(xirr>=0?'green':'red'):'','Money-weighted annual')+
-    mini('CAGR',cagr!==null?(cagr>=0?'+':'')+cagr.toFixed(2)+'%/yr':'—',cagr!==null?(cagr>=0?'green':'red'):'',cagr!==null?`Annualized · ${pYrs.toFixed(1)}yr`:'Needs 1+ month')+
-    (commissionRate()>0?mini('Brokerage Paid',fmt(totalCommission()),'red',`${(commissionRate()*100).toFixed(2).replace(/\.?0+$/,'')}% on every trade`):'');
+    mini('Cost of shares held',fmt(totInv),'','এখনকার শেয়ারগুলো কিনতে খরচ (কমিশনসহ)')+
+    mini('Held shares vs cost',unrPct!==null?pctTxt(unrPct):'—',unrPct!==null?sgn(unrPct):'','ধরে রাখা শেয়ার (বোনাসসহ) কেনা দামের তুলনায়')+
+    mini('CAGR',cagr!==null?pctTxt(cagr)+'/yr':'—',cagr!==null?sgn(cagr):'',cagr!==null?`মোট লাভকে ${pYrs.toFixed(1)} বছরে ভাগ করে — সব টাকা প্রথম দিনেই দেওয়া ধরে`:'অন্তত ১ মাসের লেনদেন লাগবে')+
+    mini('Money recycled',fmt(cf.totalRecycled),'','বিক্রির টাকা দিয়ে আবার কেনা')+
+    (cr>0?mini('Brokerage paid',fmt(totalCommission()),'red',`${(cr*100).toFixed(2).replace(/\.?0+$/,'')}% প্রতি লেনদেনে — আগেই বাদ দেওয়া`):'');
   document.getElementById('returns-detail').classList.toggle('open',!!retOpen);
 
   // Market status
@@ -3550,7 +3616,7 @@ function renderDashboard(){
     <div class="stats-row" style="margin-bottom:12px">
       <div class="stat-item"><div class="stat-val">${syms.length}</div><div class="stat-lbl">Stocks</div></div>
       <div class="stat-item"><div class="stat-val">${invHeld+trdHeld}</div><div class="stat-lbl">Open Pos.</div></div>
-      <div class="stat-item"><div class="stat-val" style="color:var(--${totPortVal>totInv?'green':'red'})">${totInv>0?((totPortVal-totInv)/totInv*100).toFixed(1)+'%':'—'}</div><div class="stat-lbl">Total Return</div></div>
+      <div class="stat-item"><div class="stat-val" style="color:var(--${totPortVal>totInv?'green':'red'})">${totInv>0?((totPortVal-totInv)/totInv*100).toFixed(1)+'%':'—'}</div><div class="stat-lbl">Held vs Cost</div></div>
     </div>
     <div class="divider"></div>
     <div style="font-size:11px;color:var(--muted);margin-top:10px">📅 DSE Hours: Sun–Thu 10:00–14:30 (BST)</div>`;
